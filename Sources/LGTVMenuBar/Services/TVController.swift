@@ -218,6 +218,14 @@ public final class TVController: TVControllerProtocol {
     @ObservationIgnored
     private var postWakePCLabelTask: Task<Void, Never>?
 
+    /// Lets a screen off that was still in flight when the display woke undo itself.
+    @ObservationIgnored
+    private var lastScreenWakeAt: Date?
+
+    /// A second screen-off attempt after the TV refused one while still booting.
+    @ObservationIgnored
+    private var screenOffRetryTask: Task<Void, Never>?
+
     /// Loop guard for every automatic action that changes the TV.
     @ObservationIgnored
     private var governor = ActionGovernor()
@@ -278,7 +286,9 @@ public final class TVController: TVControllerProtocol {
     private static let refusedConnectsBeforeStandbyPace = 3
 
     /// Timestamp of last sleep execution (for debouncing rapid sleep events)
-    private var lastSleepExecution: Date = .distantPast
+    /// Per kind: display sleep and Mac sleep usually arrive together, and display sleep only turns
+    /// the screen off, so a Mac sleep right after it must still power the TV off.
+    private var lastSleepExecution: [PowerPolicy.Idle: Date] = [:]
     
     /// Debounce interval in seconds for repeated sleep events.
     private let sleepDebounceInterval: TimeInterval
@@ -846,6 +856,8 @@ public final class TVController: TVControllerProtocol {
                 return wakeRecoveryTask ?? Task {}
             }
             tvIsOffForDisplaySleep = false
+            screenOffRetryTask?.cancel()
+            screenOffRetryTask = nil
         }
 
         if isWakeRecoveryQueued || isWakeInProgress {
@@ -1026,7 +1038,7 @@ public final class TVController: TVControllerProtocol {
             self.volume = status.volume
             self.isMuted = status.isMuted
             logger.info("Refreshed Arylic status: volume=\(status.volume), muted=\(status.isMuted)")
-            logDiagnostic(level: "info", category: "TVController", message: "Refreshed Arylic status", metadata: ["volume": "\(status.volume)", "isMuted": "\(status.isMuted)"])
+            logDiagnostic(level: "debug", category: "TVController", message: "Refreshed Arylic status", metadata: ["volume": "\(status.volume)", "isMuted": "\(status.isMuted)"])
         } catch {
             logger.error("Failed to refresh Arylic status: \(error.localizedDescription)")
             logDiagnostic(level: "error", category: "TVController", message: "Failed to refresh Arylic status", metadata: ["error": error.localizedDescription])
@@ -1657,6 +1669,7 @@ public final class TVController: TVControllerProtocol {
         }
         
         powerManagerMutable.onScreenWake = { [weak self] in
+            self?.lastScreenWakeAt = .now
             self?.startWakeRecovery(reason: "screenWake")
         }
 
@@ -1914,7 +1927,10 @@ public final class TVController: TVControllerProtocol {
             }
         }
 
-        if actions.setPCMode {
+        // Display Lock writes the label itself when it enforces it; two writers would race.
+        let lock = config.displayLock
+        let displayLockOwnsLabel = lock.isEnabled && lock.enforcePCMode && lock.effectiveInputID(preferredInput: config.preferredInput) == input.rawValue
+        if actions.setPCMode, !displayLockOwnsLabel {
             schedulePostWakePCLabel(input: input, reason: reason)
         }
     }
@@ -1945,6 +1961,7 @@ public final class TVController: TVControllerProtocol {
             guard let self, !self.isMacAsleep, self.connectionState.isConnected else { return }
             // Something may have set it while waiting.
             if await self.isPCMode(inputID: input.rawValue) ?? true { return }
+            guard !Task.isCancelled, !self.isMacAsleep else { return }
             guard self.permit(.tvSettingWrite, reason: reason) else { return }
             do {
                 self.logDiagnostic(level: "info", category: "TVController", message: "Setting PC label after wake", metadata: ["reason": reason, "input": input.rawValue])
@@ -1966,6 +1983,8 @@ public final class TVController: TVControllerProtocol {
         presenceWatchTask = nil
         postWakePCLabelTask?.cancel()
         postWakePCLabelTask = nil
+        screenOffRetryTask?.cancel()
+        screenOffRetryTask = nil
 
         if isWakeInProgress || isWakeRecoveryQueued {
             wakeRecoveryTask?.cancel()
@@ -2015,13 +2034,13 @@ public final class TVController: TVControllerProtocol {
 
         // Debounce: display sleep and Mac sleep usually arrive together.
         let now = Date()
-        let timeSinceLastSleep = now.timeIntervalSince(lastSleepExecution)
+        let timeSinceLastSleep = now.timeIntervalSince(lastSleepExecution[idle] ?? .distantPast)
         if timeSinceLastSleep < sleepDebounceInterval {
             logger.info("Skipping sleep - debounced (last execution \(String(format: "%.1f", timeSinceLastSleep))s ago)")
             logDiagnostic(level: "info", category: "TVController", message: "Sleep attempt debounced", metadata: ["reason": reason, "timeSinceLastSleep": "\(String(format: "%.1f", timeSinceLastSleep))s"])
             return nil
         }
-        lastSleepExecution = now
+        lastSleepExecution[idle] = now
 
         // Ask the TV what is in front right now rather than trusting the last subscription update.
         if connectionState.isConnected {
@@ -2063,21 +2082,60 @@ public final class TVController: TVControllerProtocol {
         case .screenOff:
             guard permit(.powerOff, reason: reason) else { return .skip(reason: "automation suspended") }
             logDiagnostic(level: "info", category: "TVController", message: "Display asleep - turning TV screen off", metadata: metadata)
+            let startedAt = Date.now
             do {
                 try await screenOff()
+                // Wake recovery that ran meanwhile saw the screen still on and left it alone.
+                if let wokeAt = lastScreenWakeAt, wokeAt >= startedAt {
+                    logDiagnostic(level: "info", category: "TVController", message: "Display woke while the screen was going off - turning it back on", metadata: metadata)
+                    startWakeRecovery(reason: "screenWake")
+                    return .skip(reason: "display woke")
+                }
                 return decision
             } catch {
-                // A TV that refuses screen off would otherwise sit on no signal until its own
-                // timer powers it off, which is the same cold wake this avoids.
-                logDiagnostic(level: "warning", category: "TVController", message: "Screen off refused - powering the TV off instead", metadata: metadata.merging(["error": error.localizedDescription]) { _, new in new })
-                do {
-                    try await powerOff()
-                    return .powerOff
-                } catch {
-                    logDiagnostic(level: "error", category: "TVController", message: "Failed to turn off TV", metadata: ["reason": reason, "error": error.localizedDescription])
-                    return .skip(reason: "power-off failed")
+                // A TV that has just booted refuses until its root shell is up, about 40 s
+                // later. Powering it off then costs a second cold wake, so wait and try again.
+                if rootAccess.isUsable {
+                    logDiagnostic(level: "warning", category: "TVController", message: "Screen off refused - trying again shortly", metadata: metadata.merging(["error": error.localizedDescription, "seconds": String(Self.screenOffRetryDelay.components.seconds)]) { _, new in new })
+                    retryScreenOffLater(metadata: metadata)
+                    return decision
                 }
+                return await powerOffAfterRefusedScreenOff(error: error, metadata: metadata)
             }
+        }
+    }
+
+    private static let screenOffRetryDelay: Duration = .seconds(45)
+
+    private func retryScreenOffLater(metadata: [String: String]) {
+        screenOffRetryTask?.cancel()
+        screenOffRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.screenOffRetryDelay)
+            guard let self, !Task.isCancelled else { return }
+            screenOffRetryTask = nil
+            guard tvIsOffForDisplaySleep, !isMacAsleep, connectionState.isConnected else {
+                logDiagnostic(level: "info", category: "TVController", message: "Screen off retry dropped - display or TV changed", metadata: metadata)
+                return
+            }
+            do {
+                try await screenOff()
+                logDiagnostic(level: "info", category: "TVController", message: "TV screen off on retry", metadata: metadata)
+            } catch {
+                _ = await powerOffAfterRefusedScreenOff(error: error, metadata: metadata)
+            }
+        }
+    }
+
+    /// A TV that refuses screen off would otherwise sit on no signal until its own timer powers
+    /// it off, which is the same cold wake screen off avoids.
+    private func powerOffAfterRefusedScreenOff(error: Error, metadata: [String: String]) async -> PowerPolicy.SleepDecision {
+        logDiagnostic(level: "warning", category: "TVController", message: "Screen off refused - powering the TV off instead", metadata: metadata.merging(["error": error.localizedDescription]) { _, new in new })
+        do {
+            try await powerOff()
+            return .powerOff
+        } catch {
+            logDiagnostic(level: "error", category: "TVController", message: "Failed to turn off TV", metadata: ["reason": metadata["reason"] ?? "", "error": error.localizedDescription])
+            return .skip(reason: "power-off failed")
         }
     }
 
@@ -2370,7 +2428,7 @@ public final class TVController: TVControllerProtocol {
         }
     }
 
-    private static let persistedCategories: Set<String> = ["TVController", "PanelCare"]
+    private static let persistedCategories: Set<String> = ["TVController", "PanelCare", "PrivilegedCalls"]
     private let decisionLogger = Logger(subsystem: "com.lgtvmenubar", category: "Decisions")
 
     private var isWebOSConnectionReady: Bool {
@@ -2438,7 +2496,8 @@ public final class TVController: TVControllerProtocol {
         metadata.merge(wolService.wakeDiagnostics(for: config)) { _, new in new }
         metadata["requiredTVSettings"] = metadata["requiredTVSettings"] ?? "TV On With Mobile / Turn On via Wi-Fi enabled; LG Connect Apps/Mobile App enabled; Quick Start+/Always Ready may affect standby behavior"
         metadata["networkStandbyLimit"] = metadata["networkStandbyLimit"] ?? "Cannot wake a TV from true deep-off, unplugged, or power-saving states without a standby network, CEC, or IR path"
-        logDiagnostic(level: "info", category: "TVController", message: "Wake diagnostics snapshot", metadata: metadata)
+        // Its own category: MAC addresses and every interface's address stay out of the system log.
+        logDiagnostic(level: "info", category: "WakeDiagnostics", message: "Wake diagnostics snapshot", metadata: metadata)
     }
 
     private func wakeTimeout(for config: TVConfiguration) -> Duration {

@@ -4,22 +4,25 @@ import Foundation
 ///
 /// Writing a display mode, HDR or the TV's PC label while an HDMI link is still training starts
 /// another handshake, and on a link that is failing to train that keeps it failing. So nothing
-/// is written until the displays have been quiet for `settleInterval`, and a run of
-/// reconfigurations is treated as a storm that needs a longer quiet before anything is tried.
+/// is written until the displays have settled: `wakeSettle` after a wake, which covers the gap
+/// before the link reports anything, and `reconfigurationSettle` after the last change. A display
+/// that keeps dropping out is a storm and needs a longer quiet before anything is tried.
+///
+/// A storm counts dropouts (a display leaving the list), not notifications: one unplug and
+/// replug of a TV waking from full power-off posts several notifications over a few seconds,
+/// and that alone only needs the ordinary settle. On an LG C2 waking from full power-off the
+/// last notification came 7 s after the TV returned.
 public struct DisplayStability: Equatable, Sendable {
-    /// Quiet time after a wake or reconfiguration before anything is written to the display.
-    public static let settleInterval: TimeInterval = 30
-    /// Reconfigurations within this span of each other count toward a storm, and a storm ends
-    /// after this long without one.
+    public static let wakeSettle: TimeInterval = 30
+    public static let reconfigurationSettle: TimeInterval = 15
+    /// Dropouts within this span count toward a storm, and a storm ends after this long without one.
     public static let stormWindow: TimeInterval = 60
     public static let stormThreshold = 3
-    /// macOS posts several notifications for one change; ones this close are one reconfiguration.
-    public static let burstInterval: TimeInterval = 1
 
     public enum State: Equatable, Sendable {
         case stable
         case settling(until: Date)
-        case storm(reconfigurations: Int, until: Date)
+        case storm(dropouts: Int, until: Date)
 
         public var isStable: Bool { self == .stable }
 
@@ -36,34 +39,43 @@ public struct DisplayStability: Equatable, Sendable {
         }
     }
 
-    private var lastEvent: Date?
-    private var lastNotification: Date?
-    /// The start of each reconfiguration within `stormWindow` of the latest one.
-    private var reconfigurations: [Date] = []
+    private var settledAt: Date?
+    private var lastDisplayCount: Int?
+    /// When a display left the list, within `stormWindow` of the latest dropout.
+    private var dropouts: [Date] = []
 
     public init() {}
 
     public mutating func noteWake(at date: Date) {
-        lastEvent = date
+        settle(until: date.addingTimeInterval(Self.wakeSettle))
     }
 
-    public mutating func noteReconfiguration(at date: Date) {
-        defer {
-            lastNotification = date
-            lastEvent = date
-        }
-        if let lastNotification, date.timeIntervalSince(lastNotification) < Self.burstInterval { return }
-        reconfigurations.removeAll { date.timeIntervalSince($0) > Self.stormWindow }
-        reconfigurations.append(date)
+    /// `expected` marks a change this app just made itself: it still updates the display count,
+    /// so the next real change is compared against the right baseline, but holds nothing.
+    public mutating func noteReconfiguration(at date: Date, displayCount: Int, expected: Bool = false) {
+        defer { lastDisplayCount = displayCount }
+        guard !expected else { return }
+        settle(until: date.addingTimeInterval(Self.reconfigurationSettle))
+        guard let lastDisplayCount, displayCount < lastDisplayCount else { return }
+        dropouts.removeAll { date.timeIntervalSince($0) > Self.stormWindow }
+        dropouts.append(date)
+    }
+
+    private mutating func settle(until date: Date) {
+        settledAt = max(settledAt ?? date, date)
     }
 
     public func state(at now: Date) -> State {
-        guard let lastEvent else { return .stable }
-        if reconfigurations.count >= Self.stormThreshold {
-            let until = lastEvent.addingTimeInterval(Self.stormWindow)
-            if now < until { return .storm(reconfigurations: reconfigurations.count, until: until) }
+        guard let settledAt else { return .stable }
+        // Timed from the last dropout, so an old storm cannot colour a later wake.
+        if let lastDropout = dropouts.last, dropouts.count >= Self.stormThreshold {
+            let stormEnds = lastDropout.addingTimeInterval(Self.stormWindow)
+            if now < stormEnds {
+                // A notification late in the storm can need a longer settle than the storm itself.
+                let until = max(stormEnds, settledAt)
+                return .storm(dropouts: dropouts.count, until: until)
+            }
         }
-        let until = lastEvent.addingTimeInterval(Self.settleInterval)
-        return now < until ? .settling(until: until) : .stable
+        return now < settledAt ? .settling(until: settledAt) : .stable
     }
 }

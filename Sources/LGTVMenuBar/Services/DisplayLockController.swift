@@ -43,7 +43,7 @@ public final class DisplayLockController {
         case paused(String)
         /// Holding off until the displays have been quiet since a wake or reconfiguration.
         case settling
-        /// The displays keep reconfiguring; holding off until they have been quiet for a minute.
+        /// A display keeps dropping out; holding off until it has stayed for a minute.
         case displayUnstable
     }
 
@@ -66,6 +66,9 @@ public final class DisplayLockController {
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
     @ObservationIgnored private var wakeObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var stability = DisplayStability()
+    /// When the lock last wrote a mode, HDR or the PC label. Reconfigurations this soon after are its own.
+    @ObservationIgnored private var lastOwnWriteAt: Date?
+    @ObservationIgnored private let ownWriteGrace: TimeInterval = 10
 
     /// Receives (level, message, metadata) for every decision.
     @ObservationIgnored public var log: (String, String, [String: String]) -> Void = { _, _, _ in }
@@ -124,20 +127,21 @@ public final class DisplayLockController {
 
     private func displayWoke(_ reason: String) {
         stability.noteWake(at: Date())
-        record("info", "Display woke; holding display writes", ["trigger": reason, "seconds": "\(Int(DisplayStability.settleInterval))"])
+        record("info", "Display woke; holding display writes", ["trigger": reason, "seconds": "\(Int(DisplayStability.wakeSettle))"])
         noteChange(reason)
     }
 
     private func displayReconfigured() {
-        // The lock's own corrections reconfigure the display; those are expected, not instability.
-        if !isRunningCycle {
-            let wasStorm = stability.state(at: Date()).isStorm
-            stability.noteReconfiguration(at: Date())
-            let state = stability.state(at: Date())
-            record("info", "Display reconfigured", ["state": describe(state), "displays": "\(displayService.displays().count)"])
-            if !wasStorm, case .storm(let count, _) = state {
-                record("error", "Display reconfiguration storm detected; Display Lock holding", ["reconfigurations": "\(count)", "withinSeconds": "\(Int(DisplayStability.stormWindow))"])
-            }
+        let now = Date()
+        // The lock's own writes reconfigure the display; those are expected, not instability.
+        let expected = lastOwnWriteAt.map { now.timeIntervalSince($0) < ownWriteGrace } ?? false
+        let wasStorm = stability.state(at: now).isStorm
+        let displayCount = displayService.displays().count
+        stability.noteReconfiguration(at: now, displayCount: displayCount, expected: expected)
+        let state = stability.state(at: now)
+        record("info", "Display reconfigured", ["state": describe(state), "displays": "\(displayCount)", "ownWrite": "\(expected)"])
+        if !wasStorm, case .storm(let count, _) = state {
+            record("error", "Display keeps dropping out; Display Lock holding", ["dropouts": "\(count)", "withinSeconds": "\(Int(DisplayStability.stormWindow))"])
         }
         noteChange("displayReconfigured")
     }
@@ -212,14 +216,6 @@ public final class DisplayLockController {
 
         if case .paused = status { return }
 
-        let stabilityState = stability.state(at: Date())
-        if tv?.configuration?.displayLock.isEnabled == true, let until = stabilityState.until {
-            setStatus(stabilityState.isStorm ? .displayUnstable : .settling, reason: reason)
-            record("info", "Display Lock held - display not settled", ["state": describe(stabilityState), "trigger": reason])
-            scheduleCycle(reason: "displaySettled", after: .seconds(max(until.timeIntervalSinceNow, 0) + 0.5))
-            return
-        }
-
         let evaluation = await evaluate()
         switch evaluation {
         case .inactive(let why):
@@ -228,6 +224,14 @@ public final class DisplayLockController {
             failures.removeAll()
             setStatus(.compliant, reason: reason)
         case .drift(let corrections):
+            // Reading is harmless while the link settles; only writes wait.
+            let stabilityState = stability.state(at: Date())
+            if let until = stabilityState.until {
+                setStatus(stabilityState.isStorm ? .displayUnstable : .settling, reason: reason)
+                record("info", "Display Lock held - display not settled", ["state": describe(stabilityState), "trigger": reason, "pending": corrections.map(\.label).joined(separator: ", ")])
+                scheduleCycle(reason: "displaySettled", after: .seconds(max(until.timeIntervalSinceNow, 0) + 0.5))
+                return
+            }
             await correct(corrections, reason: reason)
         }
     }
@@ -246,7 +250,9 @@ public final class DisplayLockController {
             status = .applying(correction.label)
             record("info", "Display Lock applying", ["correction": correction.label, "trigger": reason])
             do {
+                lastOwnWriteAt = Date()
                 try await apply(correction)
+                lastOwnWriteAt = Date()
                 applied.append(correction.label)
             } catch {
                 failedToApply.insert(correction)
@@ -356,7 +362,7 @@ public final class DisplayLockController {
         switch state {
         case .stable: return "stable"
         case .settling(let until): return "settling for \(Int(until.timeIntervalSinceNow.rounded(.up)))s"
-        case .storm(let count, let until): return "storm (\(count) reconfigurations), holding \(Int(until.timeIntervalSinceNow.rounded(.up)))s"
+        case .storm(let count, let until): return "storm (\(count) dropouts), holding \(Int(until.timeIntervalSinceNow.rounded(.up)))s"
         }
     }
 

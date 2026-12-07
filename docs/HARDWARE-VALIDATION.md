@@ -47,9 +47,27 @@ first, and export the log if anything misbehaves.
   `{standbyMode: active}` work through the root shell. The power state then reads `Screen Off`
   with the session still connected, and on display wake the app turns the screen on with no
   reconnect. No DCPEXT1, IRQ_HPD or link messages appeared in the kernel log around that wake.
+- Display sleep with the Mac held awake (2026-11-30): "Display asleep - turning TV screen off"
+  through the root shell, and the screen back on at display wake, several times a day.
+- Standby pace (2026-11-30): after three refused connects the log showed "TV answers but
+  refuses the session - checking at the standby pace", then one attempt every five minutes.
+- Pixel refresh after a display-sleep screen-off (2026-12-01): screen off at 23:14 while
+  locked, "Waiting for the set hours", power-off at 01:01 when the hours began, quiet period
+  ended when the TV stopped answering, and the refresh count went from 449 to 450.
+- Waking into a TV that was fully off for a refresh (2026-12-01 07:17): the TV dropped out of
+  the display list once (out at 07:17:42, back at 07:17:49), the app saw five
+  reconfiguration notifications over 20 s with display counts 2, 1, 1, 2, 2, and macOS turned
+  HDR off. Display Lock turned it back on once, after the hold, and it stayed.
+- Display sleep right after a cold wake (2026-12-07 07:27): the display woke at 07:27:25, the
+  display slept again at 07:27:56 while the TV was still finishing its connection. The root shell refused
+  (connection refused) until about 07:28:35, the notification-service route answered
+  "500 Application error", and the app powered the TV off. Hence the 45 s retry.
+- A day on the 2026-12-01 build (2026-12-07): no Display Lock holds or corrections were
+  needed, no dropout storm, pixel refresh ran (454 to 455), and screen on after display sleep
+  went through the root shell with no reconfiguration notices.
 - `NSApplication.didChangeScreenParametersNotification` was not posted for a display sleep and
   wake with the TV's screen off (macOS 27.3), so only the wake notification started Display
-  Lock's 30-second hold.
+  Lock's hold.
 
 ## Written from documentation, not yet tried
 
@@ -63,12 +81,10 @@ first, and export the log if anything misbehaves.
 | Pairing refusal | The TV answers a refused prompt with an `error` frame containing 403 or "rejected" | Forget the pairing on the TV, connect, press Decline. The menu should say "Pairing needed" within a second or two. |
 | Pairing prompt | The TV sends a `response` with `pairingType: PROMPT` before `registered` | Same flow; status should read "Accept the prompt on your TV". |
 | System surfaces | The screensaver is `com.webos.app.screensaver` and Home is `com.webos.app.home` | Let the Mac's display sleep until the TV shows its screensaver, then sleep the Mac: the TV should turn off. "TV foreground changed" log lines show the real ids. |
-| Display sleep screen-off | `screensDidSleepNotification` arrives while an app holds the Mac awake, and a lock-screen notification wakes the display with a long idle time | Leave the Mac idle with Wave Link running until the display sleeps: the log shows "Display asleep - turning TV screen off". A notification overnight should log "Wake held - display woke with nobody at the Mac", and moving the mouse should bring the screen back. |
 | Screen off without root | The notification-service route makes `luna://com.webos.service.tvpower/power/turnOffScreen` and `turnOnScreen` work | Turn root access off, let the display sleep and wake. The log shows "Screen command not allowed over the pairing connection; using a privileged call" and no "Screen off refused - powering the TV off instead". |
-| Reconfiguration storm | A failing HDMI link posts `didChangeScreenParametersNotification` at least three times, a second or more apart, within a minute | Hard to stage; after a wake where the display drops out, the log shows "Display reconfiguration storm detected; Display Lock holding" and Settings › Display says the display keeps reconnecting. |
-| PC label hold after wake | The post-wake label write waits for `DisplayStability` | Rename HDMI 1 on the TV, sleep the Mac until the TV is off, wake it. The log shows "PC label held - display not settled", then "Setting PC label after wake" about 30 s after the wake. |
-| Pixel refresh after display sleep | With the screen (not the TV) off, the panel-care path still powers the TV off inside the set hours | Between 01:00 and 06:00 with a refresh due, let the display sleep and lock. A minute later the log shows "Downtime decision" with `powerOff`, then "TV switched off for a pixel refresh". |
-| Standby pace for a refusing TV | A TV in network standby keeps accepting TCP on 3000/3001 while it drops the WebSocket, and stays that way until woken | Let the TV go into standby with the Mac awake. After three "Reconnect attempt failed" lines the log shows "TV answers but refuses the session - checking at the standby pace", then one attempt every five minutes. |
+| Screen off retry after boot | The root shell answers within 45 s of a TV that has just woken | Wake the Mac from a night with the TV off, leave it at the lock screen until the display sleeps. The log shows "Screen off refused - trying again shortly", then "TV screen off on retry". |
+| Display dropout storm | A failing HDMI link makes the TV leave the display list at least three times within a minute | Hard to stage; after a wake where the display keeps dropping out, the log shows "Display keeps dropping out; Display Lock holding" and Settings › Display says the display keeps reconnecting. |
+| PC label hold after wake | The post-wake label write waits for `DisplayStability` | Turn off "Keep the input labelled as a PC" in Display Lock (it owns the label otherwise), rename HDMI 1 on the TV, sleep the Mac until the TV is off, wake it. The log shows "PC label held - display not settled", then "Setting PC label after wake" once the display has settled. |
 | Picture mode read without root | `ssap://settings/getSystemSettings` works on the pairing connection | Display › "Use the TV's Current Mode" with root access off. |
 | Picture mode write | Root: `setSystemSettings`. Without root: the notification-service route | Set a picture mode in Display Lock, change it on the TV, watch it return. |
 | SSH to the TV | Homebrew Channel's SSH server accepts an Ed25519 user key and an algorithm Citadel offers | Advanced › "Create Key and Install on TV", then Test Connection. |

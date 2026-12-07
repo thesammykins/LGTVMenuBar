@@ -98,14 +98,19 @@ reconnects stay off until the user connects or a trigger asks for the TV.
 
 Display sleep is the main trigger: an app holding an audio stream or a WebRTC call keeps the
 Mac itself awake for days, but the display still sleeps on idle. Mac sleep runs the same path
-as a fallback, debounced against the display sleep that usually comes just before it.
+as a fallback. Each kind is debounced only against itself: display sleep only turns the screen
+off, so a Mac sleep that follows it still powers the TV off.
 
 Asks the TV what is in front, then `PowerPolicy.sleepDecision`: turn off only when the Mac's
 input is in front (or nothing is known); leave the TV on for any other input or app.
 Display sleep turns off only the screen (`screenOff`); Mac sleep powers the TV off. A powered-off
 TV takes its HDMI receiver down, and on display wake macOS trains the HDMI 2.1 link against a
 receiver that is still asleep; at 4K 120 Hz HDR on an M2 Pro that failed and set off a hot-plug
-storm. A TV that refuses screen off is powered off instead. Waking from screen off is the
+storm. A TV that refuses screen off is powered off instead, except when root access is set up:
+a TV that has just booted refuses until its shell is up, so the app tries once more after 45 s
+(`screenOffRetryTask`, dropped if someone comes back or the Mac sleeps) before powering off.
+A display wake that arrives while screen off is still in flight sees the screen on and does
+nothing, so a screen off that completes after a wake (`lastScreenWakeAt`) runs wake recovery again. Waking from screen off is the
 existing "screen off -> screen on" branch of wake recovery.
 The screensaver and the Home screen are ignored as foreground values (`TVForeground.systemSurfaceAppIDs`),
 so a TV that fell back to its screensaver when the Mac's display slept is still switched off.
@@ -177,18 +182,25 @@ change noted -> settle delay (3 s, restarts on further changes)
        same drift -> count a failure; twice for one correction -> paused(reason)
 paused -> resume() by the user, or the profile is edited
 
-before evaluating: DisplayStability not stable (lock enabled)?
-  settling (30 s since the last wake or reconfiguration)  -> status settling, run again after
-  storm (3+ reconfigurations a second or more apart within 60 s) -> status displayUnstable,
-      run again once there has been none for 60 s
+drift, but DisplayStability not stable? (checked before any write)
+  settling (30 s after a wake, 15 s after the last reconfiguration) -> status settling,
+      run again when it ends
+  storm (a display left the list 3+ times within 60 s) -> status displayUnstable,
+      run again once none has dropped out for 60 s
 ```
 
 Writing a mode, HDR or the PC label starts another HDMI handshake, so nothing is applied while
 the link may still be training. Display and Mac wakes (`NSWorkspace`) and reconfigurations feed
-`DisplayStability`; reconfigurations that arrive during the lock's own correction cycle are its
-own doing and are not counted. The post-wake PC label write (`TVController`) waits on the same
-state through `displayStability`, for at most two minutes, and checks the label again before
-writing.
+`DisplayStability`. Reconfigurations within 10 s of the lock's own write are its doing: they
+update the display count but hold nothing. Only writes wait; reading the TV and judging
+compliance go ahead, so the status says "settling" only when there is something to put back.
+A storm counts dropouts, not notifications: one unplug and replug of a TV waking from full
+power-off posts about five notifications over 20 s, the last 7 s after the TV returned, and
+only needs the ordinary settle. Storms are timed from their last dropout, so an old one never
+colours a later wake. The post-wake PC label write (`TVController`) waits on the same state
+through `displayStability`, for at most two minutes, and checks the label again before
+writing. When Display Lock enforces the label on that input, the post-wake path leaves it to
+Display Lock so the two never race.
 
 Changes come from the TV's foreground, the connection, the profile, and
 `NSApplication.didChangeScreenParametersNotification`. Applying a correction produces those same
@@ -201,12 +213,12 @@ The lock is inactive unless the TV is connected and showing the profile's input.
 
 | Risk | Guard |
 | --- | --- |
-| Wake storms, repeated power off, input flipping | Unattended display wakes held after a display-sleep power-off; `ActionGovernor`: 6 per kind per 10 min, then 15 min pause, shown in the UI |
+| Wake storms, repeated power off, input flipping | Unattended display wakes held after a display-sleep screen-off; `ActionGovernor`: 6 per kind per 10 min, then 15 min pause, shown in the UI |
 | Repeated pairing prompts | `pairingRequiresUser`; one endpoint per refusal |
 | Reconnect hammering | Probe before connect; capped backoff; standby pace after three refused connects; nothing while the Mac sleeps |
 | Refresh never completing | Quiet period; unattended wakes held; bounded at 10 min so the TV always comes back |
 | Display Lock fighting macOS or the TV | Settle delay, governor, two-strikes pause |
-| Writes into an HDMI link that is still training | `DisplayStability`: 30 s hold after a wake or reconfiguration; storm hold; display sleep uses screen off |
+| Writes into an HDMI link that is still training | `DisplayStability`: writes wait 30 s after a wake, 15 s after the last reconfiguration, longer in a storm; display sleep uses screen off |
 | Hung connect blocking all later wakes | Timer-driven timeouts that do not rely on cancellation |
 
 ## Root access
