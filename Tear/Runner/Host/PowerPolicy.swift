@@ -1,0 +1,1 @@
+../../../Sources/LGTVMenuBar/Policies/PowerPolicy.swift

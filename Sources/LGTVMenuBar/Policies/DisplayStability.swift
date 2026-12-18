@@ -43,6 +43,7 @@ public struct DisplayStability: Equatable, Sendable {
     private var lastDisplayCount: Int?
     /// When a display left the list, within `stormWindow` of the latest dropout.
     private var dropouts: [Date] = []
+    private var stormEnds: Date?
 
     public init() {}
 
@@ -59,6 +60,10 @@ public struct DisplayStability: Equatable, Sendable {
         guard let lastDisplayCount, displayCount < lastDisplayCount else { return }
         dropouts.removeAll { date.timeIntervalSince($0) > Self.stormWindow }
         dropouts.append(date)
+        // Once a storm starts, even a single late loss restarts the quiet interval.
+        if dropouts.count >= Self.stormThreshold || date < (stormEnds ?? date) {
+            stormEnds = date.addingTimeInterval(Self.stormWindow)
+        }
     }
 
     private mutating func settle(until date: Date) {
@@ -67,14 +72,8 @@ public struct DisplayStability: Equatable, Sendable {
 
     public func state(at now: Date) -> State {
         guard let settledAt else { return .stable }
-        // Timed from the last dropout, so an old storm cannot colour a later wake.
-        if let lastDropout = dropouts.last, dropouts.count >= Self.stormThreshold {
-            let stormEnds = lastDropout.addingTimeInterval(Self.stormWindow)
-            if now < stormEnds {
-                // A notification late in the storm can need a longer settle than the storm itself.
-                let until = max(stormEnds, settledAt)
-                return .storm(dropouts: dropouts.count, until: until)
-            }
+        if let stormEnds, now < stormEnds {
+            return .storm(dropouts: dropouts.count, until: max(stormEnds, settledAt))
         }
         return now < settledAt ? .settling(until: settledAt) : .stable
     }
