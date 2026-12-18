@@ -2386,22 +2386,20 @@ public final class TVController: TVControllerProtocol {
     }
     
     private func updateMediaKeyCapture() async {
-        if isMediaKeyControlEnabled && levels.canControl(tvConnected: connectionState.isConnected) {
-            if !mediaKeyManager.hasAccessibilityPermission {
-                // The preference is kept: permission is lost on every ad-hoc rebuild, and
-                // silently switching the setting off made users re-enable it each time.
-                if !isMediaKeyPermissionMissing {
-                    logger.warning("Volume keys inactive - Accessibility permission not granted")
-                    logDiagnostic(level: "warning", category: "TVController", message: "Volume keys inactive - Accessibility permission not granted", metadata: appIdentityMetadata())
-                }
-                isMediaKeyPermissionMissing = true
-                return
-            }
-            isMediaKeyPermissionMissing = false
+        let requested = isMediaKeyControlEnabled && levels.canControl(tvConnected: connectionState.isConnected)
+        let missing = requested && !mediaKeyManager.hasAccessibilityPermission
+        if missing && !isMediaKeyPermissionMissing {
+            logger.warning("Volume keys inactive - Accessibility permission not granted")
+            logDiagnostic(level: "warning", category: "TVController", message: "Volume keys inactive - Accessibility permission not granted", metadata: appIdentityMetadata())
+        }
+        isMediaKeyPermissionMissing = missing
+        mediaKeyManager.shouldCaptureMediaKeys = requested && !missing
+        if requested && !missing {
+            let capture = audioGeneration
             do {
                 try await mediaKeyManager.startMediaKeyCapture { [weak self] key in
                     Task { @MainActor in
-                        await self?.handleMediaKey(key)
+                        await self?.handleMediaKey(key, capture: capture)
                     }
                 }
             } catch {
@@ -2421,8 +2419,9 @@ public final class TVController: TVControllerProtocol {
         }
     }
     
-    private func handleMediaKey(_ key: MediaKey) async {
-        guard isMediaKeyControlEnabled, levels.canControl(tvConnected: connectionState.isConnected) else { return }
+    private func handleMediaKey(_ key: MediaKey, capture: Int) async {
+        guard isMediaKeyControlEnabled, !isMediaKeyPermissionMissing,
+              levels.acceptsKey(from: capture, tvConnected: connectionState.isConnected) else { return }
         
         do {
             switch key {

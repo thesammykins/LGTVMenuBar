@@ -11,7 +11,7 @@
     <key>CFBundleDisplayName</key>
     <string>LGTV Menu Bar</string>
 	<key>CFBundleVersion</key>
-	<string>24</string>
+	<string>25</string>
 	<key>CFBundleShortVersionString</key>
 	<string>3.0.0</string>
     <key>SUFeedURL</key>
@@ -27,9 +27,9 @@
     <key>LSBackgroundOnly</key>
     <false/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>LGTV Menu Bar needs local network access to communicate with your LG TV.</string>
+    <string>LGTV Menu Bar uses your local network to control your LG TV and the speakers you add.</string>
     <key>NSAccessibilityUsageDescription</key>
-    <string>LGTV Menu Bar needs Accessibility permission to capture volume keys for TV control.</string>
+    <string>LGTV Menu Bar uses the volume and mute keys to control your selected TV or speaker.</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
 </dict>

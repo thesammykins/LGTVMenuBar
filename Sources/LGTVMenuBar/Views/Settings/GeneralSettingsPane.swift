@@ -73,15 +73,13 @@ struct GeneralSettingsPane: View {
         }
     }
 
-    /// Polls while the pane is visible and permission is missing; the task ends with the view.
+    /// Detect both grants and revocations while the pane is visible.
     private func watchAccessibilityPermission() async {
         while !Task.isCancelled {
             let granted = controller.hasAccessibilityPermission()
             if granted != hasAccessibilityPermission {
                 hasAccessibilityPermission = granted
-                if granted {
-                    controller.refreshMediaKeyCapture()
-                }
+                controller.refreshMediaKeyCapture()
             }
             try? await Task.sleep(for: .seconds(granted ? 10 : 1.5))
         }

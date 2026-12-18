@@ -4,6 +4,13 @@ Things that were written without a TV to try them on. Check each on real hardwar
 the row or record what differed. Turn on "Record a diagnostic log" with "Include routine events"
 first, and export the log if anything misbehaves.
 
+## Mac keyboard and login items
+
+- With volume keys enabled, hold Volume Up, switch speakers and release. Check that only new presses reach the new speaker. Try Mute and Volume Down too. Play should still reach the music app.
+- Keep General open and revoke Accessibility access. Allow ten seconds for the pane to refresh. Check that macOS handles volume keys, then restore access and check the selected speaker responds once per press.
+- If the system log shows “Restored volume keys after event tap timeout”, check that the next press works without restarting the app.
+- From an installed copy, enable and disable launch at login. Check Login Items in System Settings after each change and confirm the app stays closed on the next login.
+
 ## Confirmed on an LG C2 (webOS 7, kernel 5.4.268, firmware as of 2026-11-10)
 
 - Pairing connection over `wss://…:3001`, reconnect after a drop, foreground reporting.

@@ -20,6 +20,13 @@ All notable changes to this project will be documented in this file.
 - Keyboard and menu commands take turns, so a slow response cannot overtake the next adjustment.
 - Arylic now checks replies and reads the result back. A partial reply or a silent amplifier no longer counts as success.
 
+### Mac keyboard and login items
+- If you press Volume Up and switch speakers before the app handles the key, the new speaker stays at its original volume. The same applies to Volume Down and Mute.
+- macOS can pause keyboard controls if the app takes too long to respond. The app now resumes listening after a timeout if you still have volume keys enabled and Accessibility permission in place.
+- General now checks for Accessibility permission changes in both directions while it's open. Revoking permission stops keyboard control without resetting your preference. Restoring permission lets the app pick it back up.
+- Passing other media keys through to macOS used to leak a reference each time. In a local check, 1,000 simulated Play presses left 1,000 extra references before the fix and none afterwards.
+- Turning off launch at login could show an error after macOS had already removed the login item. The app now recognises that result as success.
+
 ### Performance and builds
 - Diagnostics keep a bounded history without shifting the entire log on each new entry. In a local run, adding 10,000 entries took about 1 ms, down from 569 ms. Export took 8 ms, down from 286 ms. These figures measure the log, not TV response times.
 - Private builds can leave Sparkle out entirely. Builds that don't need SSH can also omit Citadel and its dependencies. The standard build retains both.

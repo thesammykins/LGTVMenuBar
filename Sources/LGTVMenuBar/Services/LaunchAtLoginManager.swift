@@ -45,7 +45,7 @@ final class LaunchAtLoginManager: LaunchAtLoginManagerProtocol {
             let service = SMAppService.mainApp
             try await service.unregister()
             
-            if service.status == .notFound {
+            if service.status == .notRegistered || service.status == .notFound {
                 logger.info("Launch at login disabled successfully")
             } else {
                 throw LGTVError.launchAtLoginError("Failed to disable launch at login - service status: \(service.status.rawValue)")

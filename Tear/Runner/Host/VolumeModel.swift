@@ -20,6 +20,7 @@ struct VolumeModel: TearTest {
         var listeningToTV: Bool { selected == "tv" }
         var speaker: Int?
         var request: (generation: Int, stillCurrent: Bool)?
+        var key: (generation: Int, stillCurrent: Bool)?
         init(ctx: HostCtx) throws {}
 
         func act(_ action: Action, ctx: HostCtx) throws -> Bool {
@@ -28,11 +29,14 @@ struct VolumeModel: TearTest {
                 selected = action.event
                 speaker = nil
                 request?.stillCurrent = false
+                key?.stillCurrent = false
                 levels.select(Self.targets[selected]!)
             case "offline":
                 speaker = nil
                 request?.stillCurrent = false
+                key?.stillCurrent = false
                 levels.invalidateReading()
+            case "key": key = (levels.generation, true)
             case "subscription":
                 tv = action.level
                 levels.tv = .init(level: tv, muted: false)
@@ -46,8 +50,12 @@ struct VolumeModel: TearTest {
             default: connected.toggle()
             }
             let expected = listeningToTV ? tv : speaker
+            let available = listeningToTV ? connected : speaker != nil
+            if let key, levels.acceptsKey(from: key.generation, tvConnected: connected) != (available && key.stillCurrent) {
+                return false
+            }
             return levels.target == Self.targets[selected] && levels.current?.level == expected && levels.current?.muted == expected.map { _ in !listeningToTV }
-                && levels.canControl(tvConnected: connected) == (listeningToTV ? connected : speaker != nil)
+                && levels.canControl(tvConnected: connected) == available
         }
 
         static let targets: [String: VolumeControlTarget] = [
@@ -61,7 +69,7 @@ struct VolumeModel: TearTest {
     func hosts() -> [String: AnyTearHost] { ["mac": mainActorHost(Mac.self)] }
     func choices(_ w: World<Void>) -> [Choice<Action>] {
         [.generated(name: "audio", gen: g.object([
-            "event": g.element(["tv", "arylic", "room", "receiver", "offline", "subscription", "read", "reply", "connection"]),
+            "event": g.element(["tv", "arylic", "room", "receiver", "offline", "key", "subscription", "read", "reply", "connection"]),
             "level": g.element([0, 1, 17, 98, 100])
         ], order: ["event", "level"]))]
     }
