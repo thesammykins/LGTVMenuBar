@@ -7,7 +7,7 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
     // MARK: - Types
     
     /// A single log entry with timestamp, level, category, message, and optional metadata
-    struct LogEntry: Sendable {
+    struct LogEntry: Sendable, Encodable {
         let timestamp: Date
         let level: String
         let category: String
@@ -20,7 +20,7 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
     private(set) var isEnabled: Bool = false
     private(set) var isDebugMode: Bool = false
     
-    private var entries: [LogEntry] = []
+    private var entries: ArraySlice<LogEntry> = []
     private let maxEntries = 5000
     private let entryLifetime: TimeInterval = 24 * 60 * 60 // 24 hours
     
@@ -30,7 +30,7 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
     
     var recentEntryCount: Int {
         let cutoff = Date().addingTimeInterval(-entryLifetime)
-        return entries.filter { $0.timestamp >= cutoff }.count
+        return entries.count { $0.timestamp >= cutoff }
     }
     
     // MARK: - Initialization
@@ -48,12 +48,18 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
             guard level == "warning" || level == "error" else { return }
         }
         
-        // Purge old entries
-        purgeOldEntries()
-        
-        // Create and add new entry
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-entryLifetime)
+        while let oldest = entries.first, oldest.timestamp < cutoff || entries.count >= maxEntries {
+            entries.removeFirst()
+        }
+        // A slice drops the head without moving every entry. Periodically release its backing storage.
+        if entries.startIndex >= maxEntries {
+            entries = ArraySlice(Array(entries))
+        }
+
         let entry = LogEntry(
-            timestamp: Date(),
+            timestamp: now,
             level: level,
             category: category,
             message: message,
@@ -61,38 +67,24 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
         )
         
         entries.append(entry)
-        
-        // Enforce max entries (ring buffer behavior)
-        if entries.count > maxEntries {
-            entries.removeFirst(entries.count - maxEntries)
-        }
     }
     
     func exportJSON() throws -> Data {
         let cutoff = Date().addingTimeInterval(-entryLifetime)
         let recentEntries = entries.filter { $0.timestamp >= cutoff }
         
-        // Build export structure
-        let exportData: [String: Any] = [
-            "export_time": ISO8601DateFormatter().string(from: Date()),
-            "app_version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown",
-            "system_version": ProcessInfo.processInfo.operatingSystemVersionString,
-            "entry_count": recentEntries.count,
-            "entries": recentEntries.map { entry -> [String: Any] in
-                var entryDict: [String: Any] = [
-                    "timestamp": ISO8601DateFormatter().string(from: entry.timestamp),
-                    "level": entry.level,
-                    "category": entry.category,
-                    "message": entry.message
-                ]
-                if let metadata = entry.metadata {
-                    entryDict["metadata"] = metadata
-                }
-                return entryDict
-            }
-        ]
-        
-        return try JSONSerialization.data(withJSONObject: exportData, options: .prettyPrinted)
+        struct Export: Encodable {
+            let export_time = Date()
+            let app_version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
+            let system_version = ProcessInfo.processInfo.operatingSystemVersionString
+            let entry_count: Int
+            let entries: [LogEntry]
+        }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .prettyPrinted
+        return try encoder.encode(Export(entry_count: recentEntries.count, entries: recentEntries))
     }
     
     func exportPlainText() -> String {
@@ -148,11 +140,6 @@ final class DiagnosticLogger: DiagnosticLoggerProtocol {
     }
     
     // MARK: - Private Methods
-    
-    private func purgeOldEntries() {
-        let cutoff = Date().addingTimeInterval(-entryLifetime)
-        entries.removeAll { $0.timestamp < cutoff }
-    }
     
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()

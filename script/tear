@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift build --package-path Tear/Runner -c release
+exec npx --yes @anomaly/tear@0.4.0 test --host Tear/Runner/.build/release/LGTVTear "$@"
