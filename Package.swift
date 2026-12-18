@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.1
 
 import PackageDescription
 
@@ -10,6 +10,10 @@ let package = Package(
     products: [
         .executable(name: "LGTVMenuBar", targets: ["LGTVMenuBar"])
     ],
+    traits: [
+        .default(enabledTraits: ["Updater"]),
+        .trait(name: "Updater")
+    ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0"),
         // SSH to a rooted TV. Pinned exactly: 0.12.1 moved its SSH transport to an unvetted
@@ -20,7 +24,7 @@ let package = Package(
         .executableTarget(
             name: "LGTVMenuBar",
             dependencies: [
-                .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "Sparkle", package: "Sparkle", condition: .when(traits: ["Updater"])),
                 .product(name: "Citadel", package: "Citadel")
             ],
             path: "Sources/LGTVMenuBar",

@@ -7,7 +7,7 @@
 ./scripts/build-dmg.sh --clean            # clean build first
 ./scripts/build-dmg.sh --local-release    # Developer ID signed, not notarized
 ./scripts/build-dmg.sh --release          # signed and notarized
-./scripts/build-dmg.sh --disable-updater  # strip Sparkle keys for a private build
+./scripts/build-dmg.sh --disable-updater  # omit Sparkle and its keys for a private build
 ./scripts/generate-appcast.sh             # sign the appcast after a release DMG
 ```
 
@@ -28,8 +28,8 @@
 
 ## Sparkle
 
-- `Info.plist` carries the feed URL and public EdDSA key. `SoftwareUpdateController` starts
-  Sparkle only when both are present, so UX-testing and `--disable-updater` builds never update.
+- The default `Updater` trait links Sparkle. `SoftwareUpdateController` starts it only with a
+  feed URL and public EdDSA key. UX and `--disable-updater` builds omit the framework entirely.
 - `generate-appcast.sh` signs with `SPARKLE_ED_PRIVATE_KEY`, `SPARKLE_PRIVATE_KEY_FILE`, or the
   Keychain account `com.thesammykins.lgtvmenubar`. Never print or commit the private key.
 - Feed: `https://github.com/thesammykins/LGTVMenuBar/releases/latest/download/appcast.xml`.

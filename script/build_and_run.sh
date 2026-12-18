@@ -13,12 +13,10 @@ DIST_DIR="$ROOT_DIR/dist/UXTesting"
 APP_BUNDLE="$DIST_DIR/$UX_PROCESS_NAME.app"
 APP_CONTENTS="$APP_BUNDLE/Contents"
 APP_MACOS="$APP_CONTENTS/MacOS"
-APP_FRAMEWORKS="$APP_CONTENTS/Frameworks"
 APP_RESOURCES="$APP_CONTENTS/Resources"
 APP_BINARY="$APP_MACOS/$UX_PROCESS_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 SCREENSHOT_PATH="$ROOT_DIR/screenshots/ux-testing-window.png"
-SPARKLE_FRAMEWORK_SOURCE="$ROOT_DIR/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 
 usage() {
     echo "usage: $0 [run|--debug|--logs|--telemetry|--verify|--screenshot|--snapshots]" >&2
@@ -28,15 +26,14 @@ usage() {
 build_bundle() {
     pkill -x "$UX_PROCESS_NAME" >/dev/null 2>&1 || true
 
-    swift build --product "$PRODUCT_NAME" -Xswiftc -D -Xswiftc UX_TESTING_APP
-    BUILD_BINARY="$(swift build --show-bin-path)/$PRODUCT_NAME"
+    local build_args=(--disable-default-traits --force-resolved-versions)
+    swift build "${build_args[@]}" --product "$PRODUCT_NAME" -Xswiftc -D -Xswiftc UX_TESTING_APP
+    BUILD_BINARY="$(swift build "${build_args[@]}" --show-bin-path)/$PRODUCT_NAME"
 
     rm -rf "$APP_BUNDLE"
     mkdir -p "$APP_MACOS" "$APP_RESOURCES"
     cp "$BUILD_BINARY" "$APP_BINARY"
     chmod +x "$APP_BINARY"
-    copy_sparkle_framework
-    ensure_framework_rpath
 
     if [[ -f "$ROOT_DIR/Sources/LGTVMenuBar/Resources/AppIcon.icns" ]]; then
         cp "$ROOT_DIR/Sources/LGTVMenuBar/Resources/AppIcon.icns" "$APP_RESOURCES/"
@@ -72,27 +69,6 @@ build_bundle() {
 PLIST
 
     codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null
-}
-
-copy_sparkle_framework() {
-    if [[ ! -d "$SPARKLE_FRAMEWORK_SOURCE" ]]; then
-        return
-    fi
-
-    mkdir -p "$APP_FRAMEWORKS"
-    rm -rf "$APP_FRAMEWORKS/Sparkle.framework"
-    ditto "$SPARKLE_FRAMEWORK_SOURCE" "$APP_FRAMEWORKS/Sparkle.framework"
-}
-
-ensure_framework_rpath() {
-    # Captured first: with pipefail, grep -q closing the pipe early can fail otool with SIGPIPE.
-    local load_commands
-    load_commands="$(otool -l "$APP_BINARY")"
-    if grep -Fq "@executable_path/../Frameworks" <<<"$load_commands"; then
-        return
-    fi
-
-    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BINARY"
 }
 
 open_app() {

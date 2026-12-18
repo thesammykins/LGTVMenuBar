@@ -499,7 +499,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --release  Build, Developer ID sign, notarize, and staple the DMG"
             echo "  --local-release  Build and sign with a locally available identity without notarization"
             echo "  --skip-signing  Build artifacts without signing"
-            echo "  --disable-updater  Remove Sparkle updater keys from the staged app bundle"
+            echo "  --disable-updater  Omit Sparkle and its updater keys from the app bundle"
             echo "  --help     Show this help message"
             exit 0
             ;;
@@ -551,14 +551,16 @@ mkdir -p "${RELEASE_DIR}"
 
 # Build universal binary (Apple Silicon + Intel)
 log_info "Building universal binary (arm64 + x86_64)..."
-swift build \
-    -c release \
-    --arch arm64 \
-    --arch x86_64
+build_args=(-c release --arch arm64 --arch x86_64)
+if [[ "${DISABLE_UPDATER}" == true ]]; then
+    # Keep the release's Sparkle pin even when this build omits it.
+    build_args+=(--disable-default-traits --force-resolved-versions)
+fi
+swift build "${build_args[@]}"
 
 # Ask SwiftPM where it put the products: the universal output directory differs between
 # toolchains (.build/apple/Products/Release up to Swift 6.3, .build/out/Products/Release after).
-PRODUCTS_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+PRODUCTS_DIR="$(swift build "${build_args[@]}" --show-bin-path)"
 
 log_success "Build completed"
 
@@ -645,7 +647,9 @@ fi
 # Create PkgInfo
 echo -n "APPL????" > "${APP_BUNDLE}/Contents/PkgInfo"
 
-copy_embedded_frameworks
+if [[ "${DISABLE_UPDATER}" != true ]]; then
+    copy_embedded_frameworks
+fi
 embed_swift_compatibility_libraries
 ensure_framework_rpath
 verify_bundled_dependencies

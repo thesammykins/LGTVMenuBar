@@ -1,20 +1,13 @@
 import Foundation
 
-#if !UX_TESTING_APP
+#if Updater && !UX_TESTING_APP
 import Sparkle
-#endif
 
 final class SoftwareUpdateController {
-    #if !UX_TESTING_APP
     private let updaterController: SPUStandardUpdaterController?
-    #else
-    private let updaterController: Never? = nil
-    #endif
 
     @MainActor
     init(startingUpdater: Bool = true) {
-        #if UX_TESTING_APP
-        #else
         guard Self.hasRequiredBundleConfiguration else {
             updaterController = nil
             return
@@ -25,63 +18,38 @@ final class SoftwareUpdateController {
             updaterDelegate: nil,
             userDriverDelegate: nil
         )
-        #endif
     }
 
     @MainActor
     var isEnabled: Bool {
-        #if UX_TESTING_APP
-        return false
-        #else
         updaterController != nil
-        #endif
     }
 
     @MainActor
     var canCheckForUpdates: Bool {
-        #if UX_TESTING_APP
-        return false
-        #else
         updaterController?.updater.canCheckForUpdates ?? false
-        #endif
     }
 
     @MainActor
     var automaticallyChecksForUpdates: Bool {
         get {
-            #if UX_TESTING_APP
-            return false
-            #else
             updaterController?.updater.automaticallyChecksForUpdates ?? false
-            #endif
         }
         set {
-            #if UX_TESTING_APP
-            _ = newValue
-            #else
             updaterController?.updater.automaticallyChecksForUpdates = newValue
-            #endif
         }
     }
 
     @MainActor
     var lastUpdateCheckDate: Date? {
-        #if UX_TESTING_APP
-        return nil
-        #else
         updaterController?.updater.lastUpdateCheckDate
-        #endif
     }
 
     @MainActor
     func checkForUpdates() {
-        #if UX_TESTING_APP
-        #else
         updaterController?.checkForUpdates(nil)
-        #endif
     }
 
-    #if !UX_TESTING_APP
     private static var hasRequiredBundleConfiguration: Bool {
         guard
             let feedURL = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
@@ -92,5 +60,18 @@ final class SoftwareUpdateController {
 
         return !feedURL.isEmpty && !publicKey.isEmpty
     }
-    #endif
 }
+#else
+@MainActor
+final class SoftwareUpdateController {
+    init(startingUpdater: Bool = true) {}
+    let isEnabled = false
+    let canCheckForUpdates = false
+    let lastUpdateCheckDate: Date? = nil
+    var automaticallyChecksForUpdates: Bool {
+        get { false }
+        set {}
+    }
+    func checkForUpdates() {}
+}
+#endif
