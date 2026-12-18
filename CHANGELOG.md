@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - General now checks for Accessibility permission changes in both directions while it's open. Revoking permission stops keyboard control without resetting your preference. Restoring permission lets the app pick it back up.
 - Passing other media keys through to macOS used to leak a reference each time. In a local check, 1,000 simulated Play presses left 1,000 extra references before the fix and none afterwards.
 - Turning off launch at login could show an error after macOS had already removed the login item. The app now recognises that result as success.
+- Fixed missing app metadata that could make Gatekeeper reject the app even when it accepted the disk image. The app now carries its own notarisation ticket when you drag it into Applications.
 
 ### Performance and builds
 - Diagnostics keep a bounded history without shifting the entire log on each new entry. In a local run, adding 10,000 entries took about 1 ms, down from 569 ms. Export took 8 ms, down from 286 ms. These figures measure the log, not TV response times.

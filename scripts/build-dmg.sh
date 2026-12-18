@@ -426,13 +426,14 @@ sign_dmg_release() {
     log_success "DMG signed"
 }
 
-notarize_dmg_release() {
+notarize_release() {
+    local submission="$1" target="$2"
     log_step "Notarization"
     require_command jq
 
-    log_info "Submitting DMG for notarization..."
+    log_info "Submitting $(basename "$submission") for notarization..."
     local submission_json submission_status
-    submission_json=$(xcrun notarytool submit "${DMG_PATH}" \
+    submission_json=$(xcrun notarytool submit "$submission" \
         --key "${ASC_KEY_FILE}" \
         --key-id "${ASC_KEY_ID}" \
         --issuer "${ASC_ISSUER_ID}" \
@@ -451,10 +452,10 @@ notarize_dmg_release() {
     fi
 
     log_info "Stapling notarization ticket..."
-    xcrun stapler staple "${DMG_PATH}"
+    xcrun stapler staple "$target"
 
-    log_info "Validating stapled DMG..."
-    xcrun stapler validate "${DMG_PATH}"
+    log_info "Validating $(basename "$target")..."
+    xcrun stapler validate "$target"
 
     log_success "Notarization completed"
 }
@@ -682,6 +683,12 @@ case "${SIGNING_MODE}" in
         ;;
     release)
         sign_app_release
+        # The app also needs its own ticket once copied off the disk image.
+        APP_ZIP="${BUILD_DIR}/${APP_NAME}-notary.zip"
+        ditto -c -k --keepParent "$APP_BUNDLE" "$APP_ZIP"
+        notarize_release "$APP_ZIP" "$APP_BUNDLE"
+        rm -f "$APP_ZIP"
+        spctl --assess --type execute --verbose "$APP_BUNDLE"
         ;;
 esac
 
@@ -770,7 +777,7 @@ if [[ "${SIGNING_MODE}" == "local-release" || "${SIGNING_MODE}" == "release" ]];
 fi
 
 if [[ "${SIGNING_MODE}" == "release" ]]; then
-    notarize_dmg_release
+    notarize_release "$DMG_PATH" "$DMG_PATH"
 fi
 
 # =============================================================================

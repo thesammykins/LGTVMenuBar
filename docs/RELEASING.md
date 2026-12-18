@@ -19,8 +19,10 @@
   `ASC_KEY_FILE` / `ASC_KEY_ID` / `ASC_ISSUER_ID` or a configured `ASC_1PASSWORD_ITEM`.
 - With duplicate `Developer ID Application` names in the Keychain after a certificate rotation,
   resolve the certificate by SHA-1 hash before calling `codesign`.
-- `xcrun stapler validate` is the reliable local notarization check. `spctl` can report
-  `source=Insufficient Context` on a freshly stapled DMG that is in fact fine.
+- `--release` notarizes and staples the app before packaging, then signs, notarizes and staples
+  the DMG. Run `xcrun stapler validate` on both. Check the copied app with
+  `spctl --assess --type execute --verbose=2 LGTVMenuBar.app`. Gatekeeper can accept the DMG
+  while rejecting the app inside it.
 - The app supports macOS 15 but is built with a newer toolchain, so Swift back-deployment
   libraries (`libswiftCompatibilitySpan.dylib`) are copied into `Contents/Frameworks` and signed.
   The script fails if anything linked by `@rpath` is missing from the bundle. A build that
