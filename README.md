@@ -58,8 +58,11 @@ swift test
 # Generate a signed Sparkle appcast after building a release DMG
 ./scripts/generate-appcast.sh
 
-# Build a local/private app with Sparkle updater metadata removed
+# Build a private app without Sparkle, keeping SSH
 ./scripts/build-dmg.sh --disable-updater
+
+# Build without either Sparkle or Citadel (no SSH)
+./scripts/build-dmg.sh --disable-updater --disable-ssh
 ```
 
 Notes:

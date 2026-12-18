@@ -8,9 +8,11 @@
 ./scripts/build-dmg.sh --local-release    # Developer ID signed, not notarized
 ./scripts/build-dmg.sh --release          # signed and notarized
 ./scripts/build-dmg.sh --disable-updater  # omit Sparkle and its keys for a private build
+./scripts/build-dmg.sh --disable-updater --disable-ssh  # omit both external products
 ./scripts/generate-appcast.sh             # sign the appcast after a release DMG
 ```
 
+- The `SSH` trait includes Citadel by default. `--disable-ssh` omits it without switching existing SSH configurations to Telnet. SwiftPM may still resolve the pinned packages.
 - Output goes to `release/`.
 - Ad-hoc builds lose Accessibility permission on every rebuild; re-grant it.
 - `--release` needs a local `Developer ID Application` certificate and notary credentials via

@@ -2,10 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 3.0.0 - Unreleased
+
+### Menu bar and Settings
+- Volume comes first. Drag the slider and release it to send the new level. If the device refuses it, the slider returns to the last confirmed level. Retry keeps the number you asked for.
+- Screen Off takes one click and leaves the TV running. Turning the TV off takes a second click in the menu, where you can also cancel.
+- A failed command now shows its error beside the control that sent it.
+- Sound stays visible without watching for changes to the Mac's audio devices. Settings has fewer dividers and shorter explanations.
+
+### Volume and sound systems
+- The TV and Arylic amplifier keep separate volume and mute readings. A late reply from one can no longer replace the level on the other.
+- Keyboard and menu commands take turns, so a slow response cannot overtake the next adjustment.
+- Arylic now checks replies and reads the result back. A partial reply or a silent amplifier no longer counts as success.
+
+### Performance and builds
+- Diagnostics keep a bounded history without shifting the entire log on each new entry. In a local run, adding 10,000 entries took about 1 ms, down from 569 ms. Export took 8 ms, down from 286 ms. These figures measure the log, not TV response times.
+- Private builds can leave Sparkle out entirely. Builds that don't need SSH can also omit Citadel and its dependencies. The standard build retains both.
+- Tear can replay sequences of wake, sleep, panel care, display changes and volume commands. It also checks the automation limits and diagnostic history. One replay caught a late HDMI dropout that cut the recovery wait short.
+
+### In development
+- The app has protocol support for one Sonos room and a Yamaha MusicCast main zone. The device picker isn't in this build yet.
+- On rooted TVs, the picture service can read pixel brightness, contrast, screen brightness, colour and sharpness. It checks the input and mode before writing and reads the result back. The controls aren't in Settings yet. These integrations still need hardware validation.
 
 ### Changed
-- The TV's screen now goes off when the display sleeps, not only when the Mac sleeps. Apps that keep an audio device or a call open (Wave Link, dictation apps, a browser tab with a call in it) stop the Mac from ever sleeping, so the TV was left to its own no-signal timer. The setting is now "Turn the TV off when the display sleeps". Only the screen goes off: a TV that is fully off has its HDMI input asleep when the Mac wakes, and a Mac driving it at 4K 120 Hz HDR can fail to bring the link up and keep reconnecting the display. The TV still powers fully off when the Mac sleeps and for a pixel refresh inside the set hours. If the display lights up again with nobody there, such as for a lock-screen notification, the screen stays off until you touch the keyboard or mouse.
+- “Sleep the TV with the Mac” blanks the screen when the display sleeps, even if a call or an audio app keeps the Mac awake. Keeping HDMI awake helps a 4K 120 Hz HDR display reconnect. The TV powers off when the Mac sleeps or for a pixel refresh inside the set hours. A lock-screen notification leaves the screen blank until you use the keyboard or mouse.
 - Display Lock no longer changes anything while the display is still coming up: it waits 30 seconds after the display wakes and 15 seconds after it last changed, and the PC input label after a wake waits the same way. If the TV drops out three or more times within a minute, Display Lock says so and waits until it has stayed connected for a minute, rather than setting 120 Hz HDR on a link that keeps dropping.
 - Display Lock, wake, sleep and panel-care decisions are now kept in the system log, so `log show --predicate 'subsystem == "com.lgtvmenubar"'` can explain what the app did around a display problem.
 

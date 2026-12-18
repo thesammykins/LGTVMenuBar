@@ -50,6 +50,10 @@ build_bundle() {
   <string>$BUNDLE_ID</string>
   <key>CFBundleName</key>
   <string>LGTV Menu Bar UX Testing</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$(plutil -extract CFBundleShortVersionString raw "$ROOT_DIR/Sources/LGTVMenuBar/Info.plist")</string>
+  <key>CFBundleVersion</key>
+  <string>$(plutil -extract CFBundleVersion raw "$ROOT_DIR/Sources/LGTVMenuBar/Info.plist")</string>
   <key>CFBundleDisplayName</key>
   <string>LGTV Menu Bar UX Testing</string>
   <key>CFBundlePackageType</key>

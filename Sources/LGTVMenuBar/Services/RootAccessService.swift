@@ -52,10 +52,15 @@ public final class RootAccessService {
     @ObservationIgnored var trustHostKey: (String) -> Void = { _ in }
     @ObservationIgnored var log: (String, String, [String: String]) -> Void = { _, _, _ in }
 
-    public init(
-        keychain: KeychainManagerProtocol,
-        shells: [RootAccessSettings.Transport: any RootShellRunning] = [.ssh: SSHRootShell(), .telnet: TelnetRootShell()]
-    ) {
+    public convenience init(keychain: KeychainManagerProtocol) {
+        var transports: [RootAccessSettings.Transport: any RootShellRunning] = [.telnet: TelnetRootShell()]
+        #if SSH
+        transports[.ssh] = SSHRootShell()
+        #endif
+        self.init(keychain: keychain, shells: transports)
+    }
+
+    public init(keychain: KeychainManagerProtocol, shells: [RootAccessSettings.Transport: any RootShellRunning]) {
         self.keychain = keychain
         self.shells = shells
     }

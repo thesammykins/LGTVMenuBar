@@ -91,7 +91,7 @@ struct AutomationSettingsPane: View {
         } header: {
             Text("Wake-on-LAN")
         } footer: {
-            SectionFooter("Leave these empty unless the TV does not wake. The TV needs “Turn on via Wi-Fi” or “On with Mobile” enabled, and cannot be woken once it is unplugged or in deep standby.")
+            SectionFooter("Enable “Turn on via Wi-Fi” or “On with Mobile” on the TV.")
         }
     }
 

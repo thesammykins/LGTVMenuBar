@@ -38,9 +38,9 @@ final class SettingsWindowController: NSWindowController {
         var height: CGFloat {
             switch self {
             case .tv: return 580
-            case .automation: return 600
+            case .automation: return 640
             case .display: return 700
-            case .panelCare: return 460
+            case .panelCare: return 620
             case .general: return 520
             case .advanced: return 700
             case .arylic: return 420

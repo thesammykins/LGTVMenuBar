@@ -468,6 +468,7 @@ RELEASE_MODE=false
 LOCAL_RELEASE_MODE=false
 SKIP_SIGNING=false
 DISABLE_UPDATER=false
+DISABLE_SSH=false
 
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -491,8 +492,12 @@ while [[ $# -gt 0 ]]; do
             DISABLE_UPDATER=true
             shift
             ;;
+        --disable-ssh)
+            DISABLE_SSH=true
+            shift
+            ;;
         --help|-h)
-            echo "Usage: $0 [--clean] [--release] [--local-release] [--skip-signing] [--disable-updater] [--help]"
+            echo "Usage: $0 [--clean] [--release] [--local-release] [--skip-signing] [--disable-updater] [--disable-ssh] [--help]"
             echo ""
             echo "Options:"
             echo "  --clean    Clean build directory before building"
@@ -500,6 +505,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --local-release  Build and sign with a locally available identity without notarization"
             echo "  --skip-signing  Build artifacts without signing"
             echo "  --disable-updater  Omit Sparkle and its updater keys from the app bundle"
+            echo "  --disable-ssh      Omit SSH and its networking dependencies"
             echo "  --help     Show this help message"
             exit 0
             ;;
@@ -552,9 +558,12 @@ mkdir -p "${RELEASE_DIR}"
 # Build universal binary (Apple Silicon + Intel)
 log_info "Building universal binary (arm64 + x86_64)..."
 build_args=(-c release --arch arm64 --arch x86_64)
-if [[ "${DISABLE_UPDATER}" == true ]]; then
-    # Keep the release's Sparkle pin even when this build omits it.
+if [[ "${DISABLE_UPDATER}" == true && "${DISABLE_SSH}" == true ]]; then
     build_args+=(--disable-default-traits --force-resolved-versions)
+elif [[ "${DISABLE_UPDATER}" == true ]]; then
+    build_args+=(--traits SSH --force-resolved-versions)
+elif [[ "${DISABLE_SSH}" == true ]]; then
+    build_args+=(--traits Updater --force-resolved-versions)
 fi
 swift build "${build_args[@]}"
 

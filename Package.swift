@@ -11,7 +11,8 @@ let package = Package(
         .executable(name: "LGTVMenuBar", targets: ["LGTVMenuBar"])
     ],
     traits: [
-        .default(enabledTraits: ["Updater"]),
+        .default(enabledTraits: ["Updater", "SSH"]),
+        .trait(name: "SSH"),
         .trait(name: "Updater")
     ],
     dependencies: [
@@ -25,7 +26,7 @@ let package = Package(
             name: "LGTVMenuBar",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(traits: ["Updater"])),
-                .product(name: "Citadel", package: "Citadel")
+                .product(name: "Citadel", package: "Citadel", condition: .when(traits: ["SSH"]))
             ],
             path: "Sources/LGTVMenuBar",
             exclude: ["Info.plist", "LGTVMenuBar.entitlements"],

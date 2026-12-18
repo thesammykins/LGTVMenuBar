@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+#if SSH
 import Citadel
 import NIOCore
 import NIOSSH
@@ -124,6 +125,8 @@ public struct SSHRootShell: RootShellRunning {
         }
     }
 }
+
+#endif
 
 enum SSHKeyMaterial {
     /// A fresh Ed25519 private key in raw form, for the Keychain.
