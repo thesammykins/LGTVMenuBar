@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## 3.0.0 - Unreleased
+## 3.0.0 - 2026-12-18
 
 ### Menu bar and Settings
 - Volume comes first. Drag the slider and release it to send the new level. If the device refuses it, the slider returns to the last confirmed level. Retry keeps the number you asked for.
