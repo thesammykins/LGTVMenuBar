@@ -25,6 +25,8 @@ struct UXSnapshotRenderer {
             controller.applyUXTestingFixture(.rooted)
             let panes: [(SettingsWindowController.Pane, AnyView)] = [
                 (.tv, AnyView(TVSettingsPane(controller: controller))),
+                (.sound, AnyView(SoundSettingsPane(controller: controller))),
+                (.picture, AnyView(PictureSettingsPane(controller: controller))),
                 (.automation, AnyView(AutomationSettingsPane(controller: controller))),
                 (.display, AnyView(DisplaySettingsPane(controller: controller, displayLock: displayLock))),
                 (.panelCare, AnyView(PanelCareSettingsPane(controller: controller))),
@@ -39,6 +41,7 @@ struct UXSnapshotRenderer {
             render(AutomationSettingsPane(controller: controller), width: SettingsWindowController.paneWidth, height: SettingsWindowController.Pane.automation.height, appearance: appearance, to: directory.appendingPathComponent("settings-automation-paused-\(suffix).png"))
 
             controller.applyUXTestingFixture(.noTV)
+            render(PictureSettingsPane(controller: controller), width: SettingsWindowController.paneWidth, height: SettingsWindowController.Pane.picture.height, appearance: appearance, to: directory.appendingPathComponent("settings-picture-unavailable-\(suffix).png"))
             render(TVSettingsPane(controller: controller), width: SettingsWindowController.paneWidth, height: SettingsWindowController.Pane.tv.height, appearance: appearance, to: directory.appendingPathComponent("settings-tv-empty-\(suffix).png"))
         }
     }

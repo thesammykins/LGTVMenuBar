@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         #if UX_TESTING_APP
-        controller.applyUXTestingFixture()
+        controller.applyUXTestingFixture(.rooted)
         NSApp.setActivationPolicy(.regular)
         if let directory = ProcessInfo.processInfo.environment["LGTV_UX_SNAPSHOT_DIR"] {
             UXSnapshotRenderer(controller: controller, displayLock: displayLock).renderAll(to: URL(fileURLWithPath: directory))

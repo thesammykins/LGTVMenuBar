@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 final class SettingsWindowController: NSWindowController {
     enum Pane: String, CaseIterable {
-        case tv, automation, display, panelCare, general, advanced, arylic
+        case tv, sound, picture, automation, display, panelCare, general, advanced
 
         var title: String {
             switch self {
@@ -19,7 +19,8 @@ final class SettingsWindowController: NSWindowController {
             case .panelCare: return "Panel Care"
             case .general: return "General"
             case .advanced: return "Advanced"
-            case .arylic: return "Arylic"
+            case .sound: return "Sound"
+            case .picture: return "Picture"
             }
         }
 
@@ -31,7 +32,8 @@ final class SettingsWindowController: NSWindowController {
             case .panelCare: return "sparkles.tv"
             case .general: return "gearshape"
             case .advanced: return "wrench.and.screwdriver"
-            case .arylic: return "hifispeaker"
+            case .sound: return "hifispeaker"
+            case .picture: return "slider.horizontal.3"
             }
         }
 
@@ -43,7 +45,8 @@ final class SettingsWindowController: NSWindowController {
             case .panelCare: return 620
             case .general: return 520
             case .advanced: return 700
-            case .arylic: return 420
+            case .sound: return 540
+            case .picture: return 400
             }
         }
     }
@@ -65,12 +68,7 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
 
         tabController.tabStyle = .toolbar
-        var panes: [Pane] = [.tv, .automation, .display, .panelCare, .general, .advanced]
-        #if LOCAL_ARYLIC_BUILD
-        panes.append(.arylic)
-        #endif
-
-        for pane in panes {
+        for pane in Pane.allCases {
             let content: AnyView
             switch pane {
             case .tv: content = AnyView(TVSettingsPane(controller: controller))
@@ -79,11 +77,12 @@ final class SettingsWindowController: NSWindowController {
             case .panelCare: content = AnyView(PanelCareSettingsPane(controller: controller))
             case .general: content = AnyView(GeneralSettingsPane(controller: controller, softwareUpdates: softwareUpdates))
             case .advanced: content = AnyView(AdvancedSettingsPane(controller: controller))
-            case .arylic:
+            case .picture: content = AnyView(PictureSettingsPane(controller: controller))
+            case .sound:
                 #if LOCAL_ARYLIC_BUILD
-                content = AnyView(ArylicSettingsPane(controller: controller))
+                content = AnyView(SoundSettingsPane(controller: controller))
                 #else
-                content = AnyView(EmptyView())
+                continue
                 #endif
             }
 

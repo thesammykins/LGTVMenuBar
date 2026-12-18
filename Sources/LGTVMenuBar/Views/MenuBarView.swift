@@ -30,7 +30,12 @@ struct MenuBarView: View {
 
             notices
 
-            if controller.connectionState.isConnected || arylicOnly {
+            #if LOCAL_ARYLIC_BUILD
+            if !controller.speakers.isEmpty || controller.arylicSettings != nil || controller.controlsSpeaker {
+                VolumeTargetPicker(controller: controller, label: "Volume")
+            }
+            #endif
+            if controller.connectionState.isConnected || controller.controlsSpeaker {
                 VolumeControls(controller: controller)
                     .id(controller.audioGeneration)
             }
@@ -94,14 +99,6 @@ struct MenuBarView: View {
             Button("Review in Settings…") { onOpenSettings(.display) }
                 .buttonStyle(.link)
         }
-    }
-
-    private var arylicOnly: Bool {
-        #if LOCAL_ARYLIC_BUILD
-        return controller.isArylicVolumeControlEnabled && controller.volumeControlTarget == .arylic
-        #else
-        return false
-        #endif
     }
 
 }
@@ -171,15 +168,10 @@ private struct DisconnectedControls: View {
 
 private struct ConnectedControls: View {
     let controller: TVController
-    private enum Control { case input, sound, power }
+    private enum Control { case input, power }
     @State private var pending: Control?
     @State private var failure: (control: Control, message: String)?
     @State private var confirming = false
-
-    private enum SoundChoice: Hashable {
-        case tv(TVSoundOutput)
-        case arylic
-    }
 
     var body: some View {
         Picker("Input", selection: inputBinding) {
@@ -193,18 +185,9 @@ private struct ConnectedControls: View {
         .disabled(pending != nil)
         notice(for: .input)
 
-        Picker("Sound", selection: soundBinding) {
-            ForEach(soundOutputs, id: \.self) { output in
-                Text(output.displayName).tag(SoundChoice.tv(output))
-            }
-            #if LOCAL_ARYLIC_BUILD
-            if controller.isArylicVolumeControlEnabled {
-                Text("Arylic").tag(SoundChoice.arylic)
-            }
-            #endif
-        }
-        .disabled(pending != nil)
-        notice(for: .sound)
+        TVOutputPicker(controller: controller)
+            .disabled(pending != nil)
+            .onChange(of: controller.soundOutput) { confirming = false }
 
         HStack(spacing: 8) {
             if confirming {
@@ -262,7 +245,23 @@ private struct ConnectedControls: View {
         )
     }
 
-    /// The usual outputs, plus whatever the TV reports if it is something else.
+}
+
+struct TVOutputPicker: View {
+    let controller: TVController
+    @State private var pending = false
+    @State private var problem: String?
+
+    var body: some View {
+        Picker("TV audio output", selection: soundBinding) {
+            ForEach(soundOutputs, id: \.self) { output in
+                Text(output.displayName).tag(output)
+            }
+        }
+        .disabled(pending || !controller.connectionState.isConnected)
+        if let problem { InlineNotice(kind: .failure, text: problem) }
+    }
+
     private var soundOutputs: [TVSoundOutput] {
         var outputs: [TVSoundOutput] = [.tvSpeaker, .externalArc, .externalOptical, .headphone]
         if !outputs.contains(controller.soundOutput) {
@@ -271,36 +270,23 @@ private struct ConnectedControls: View {
         return outputs
     }
 
-    private var soundBinding: Binding<SoundChoice> {
-        Binding(
-            get: {
-                #if LOCAL_ARYLIC_BUILD
-                if controller.isArylicVolumeControlEnabled && controller.volumeControlTarget == .arylic { return .arylic }
-                #endif
-                return .tv(controller.soundOutput)
-            },
-            set: { choice in
-                switch choice {
-                case .arylic:
-                    #if LOCAL_ARYLIC_BUILD
-                    perform(.sound) { controller.volumeControlTarget = .arylic }
-                    #endif
-                case .tv(let output):
-                    perform(.sound) {
-                        if output != controller.soundOutput { try await controller.setSoundOutput(output) }
-                        #if LOCAL_ARYLIC_BUILD
-                        controller.volumeControlTarget = .tv
-                        #endif
-                    }
-                }
+    private var soundBinding: Binding<TVSoundOutput> {
+        Binding(get: { controller.soundOutput }, set: { output in
+            guard output != controller.soundOutput, output != .unknown else { return }
+            pending = true
+            problem = nil
+            Task {
+                defer { pending = false }
+                do { try await controller.setSoundOutput(output) }
+                catch { problem = error.localizedDescription }
             }
-        )
+        })
     }
 }
 
 // MARK: - Volume
 
-private struct VolumeControls: View {
+struct VolumeControls: View {
     let controller: TVController
     @State private var failure: String?
     @State private var retryLevel: Int?
@@ -313,10 +299,16 @@ private struct VolumeControls: View {
         Group {
             if !controller.hasVolumeReading {
                 #if LOCAL_ARYLIC_BUILD
-                if let problem = controller.speakerProblem { InlineNotice(kind: .failure, text: problem) }
-                Button("Read Volume") { perform { await controller.refreshArylicStatus() } }
+                if let problem = controller.speakerProblem {
+                    HStack {
+                        InlineNotice(kind: .failure, text: problem)
+                        Button("Retry") { perform { await controller.refreshSpeakerStatus() } }
+                    }
+                } else {
+                    ProgressView("Reading volume…").controlSize(.small)
+                }
                 #endif
-            } else if controller.soundOutput.supportsVolumeSlider || arylicTargeted {
+            } else if controller.soundOutput.supportsVolumeSlider || controller.controlsSpeaker {
                 sliderControl
             } else {
                 stepControl
@@ -361,14 +353,6 @@ private struct VolumeControls: View {
                 retryLevel = level
             }
         }
-    }
-
-    private var arylicTargeted: Bool {
-        #if LOCAL_ARYLIC_BUILD
-        return controller.isArylicVolumeControlEnabled && controller.volumeControlTarget == .arylic
-        #else
-        return false
-        #endif
     }
 
     private var sliderControl: some View {

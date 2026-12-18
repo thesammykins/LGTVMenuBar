@@ -11,6 +11,11 @@ All notable changes to this project will be documented in this file.
 - Sound stays visible without watching for changes to the Mac's audio devices. Settings has fewer dividers and shorter explanations.
 
 ### Volume and sound systems
+- Sound replaces the Arylic pane. Save named Arylic amplifiers, individual Sonos rooms and Yamaha MusicCast main zones. Check and Use reads the volume and mute state before saving. If the check fails, your previous device stays selected.
+- Choose the TV's audio output separately from the device the slider and keyboard control. For example, you can leave the TV on optical and use the Mac's volume keys for an amplifier. Switch devices from the menu bar without opening Settings.
+- A speaker can stay selected while the TV sleeps. If the speaker goes offline, the app releases the volume keys to macOS and offers Retry. It never redirects them to the TV on its own.
+- Existing Arylic addresses, custom ports and timeouts carry over. You can edit the saved speaker or remove it and switch back to TV volume.
+- MusicCast uses the receiver's own volume steps and maximum. Sonos changes just the chosen room, leaving the rest of a group alone.
 - The TV and Arylic amplifier keep separate volume and mute readings. A late reply from one can no longer replace the level on the other.
 - Keyboard and menu commands take turns, so a slow response cannot overtake the next adjustment.
 - Arylic now checks replies and reads the result back. A partial reply or a silent amplifier no longer counts as success.
@@ -20,9 +25,10 @@ All notable changes to this project will be documented in this file.
 - Private builds can leave Sparkle out entirely. Builds that don't need SSH can also omit Citadel and its dependencies. The standard build retains both.
 - Tear can replay sequences of wake, sleep, panel care, display changes and volume commands. It also checks the automation limits and diagnostic history. One replay caught a late HDMI dropout that cut the recovery wait short.
 
-### In development
-- The app has protocol support for one Sonos room and a Yamaha MusicCast main zone. The device picker isn't in this build yet.
-- On rooted TVs, the picture service can read pixel brightness, contrast, screen brightness, colour and sharpness. It checks the input and mode before writing and reads the result back. The controls aren't in Settings yet. These integrations still need hardware validation.
+### Picture on rooted TVs
+- Open Picture to read the active input, picture mode and the values the TV reports for pixel brightness, contrast, screen brightness, colour and sharpness. A missing input makes the values read-only.
+- Release a slider to change one setting. The app checks the input, preset and previous value before writing, then reads back the result. If the TV rejects the change or switches inputs, use Read Again before editing further.
+- Tear now checks delayed replies, input changes, read-only controls and rejected writes. The new speaker and picture controls still need checks on physical hardware.
 
 ### Changed
 - “Sleep the TV with the Mac” blanks the screen when the display sleeps, even if a call or an audio app keeps the Mac awake. Keeping HDMI awake helps a 4K 120 Hz HDR display reconnect. The TV powers off when the Mac sleeps or for a pixel refresh inside the set hours. A lock-screen notification leaves the screen blank until you use the keyboard or mouse.

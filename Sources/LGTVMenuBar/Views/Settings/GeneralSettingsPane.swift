@@ -36,9 +36,6 @@ struct GeneralSettingsPane: View {
                     Button("Open Accessibility Settings…", action: requestAccessibilityPermission)
                 }
 
-                #if LOCAL_ARYLIC_BUILD
-                Toggle("Show Arylic in Sound", isOn: $controller.isArylicVolumeControlEnabled)
-                #endif
             } header: {
                 Text("Volume Keys")
             } footer: {

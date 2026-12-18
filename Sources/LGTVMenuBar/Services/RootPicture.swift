@@ -1,16 +1,7 @@
 import CoreFoundation
 import Foundation
 
-/// User picture controls and integer ranges from bscpylgtv/docs/available_settings_C2.md.
-enum PictureControl: String, CaseIterable, Sendable {
-    case backlight // OLED pixel brightness, not the black level
-    case contrast
-    case brightness // Screen brightness
-    case color
-    case sharpness
-
-    var range: ClosedRange<Int> { self == .sharpness ? 0...50 : 0...100 }
-
+extension PictureControl {
     fileprivate func value(from raw: Any?) -> Int? {
         // webOS usually returns decimal strings. JSON booleans also bridge to Int as 0/1.
         let value: Int?
@@ -23,22 +14,6 @@ enum PictureControl: String, CaseIterable, Sendable {
         }
         guard let value, range.contains(value) else { return nil }
         return value
-    }
-}
-
-struct RootPicture: Equatable, Sendable {
-    let mode: String
-    let values: [PictureControl: Int]
-    var input: String? { dimension["input"] }
-
-    fileprivate let dimension: [String: String]
-    fileprivate let tvID: UUID
-    fileprivate let host: String
-    fileprivate let port: Int
-
-    fileprivate func sameContext(as other: Self) -> Bool {
-        tvID == other.tvID && host == other.host && port == other.port &&
-            mode == other.mode && dimension == other.dimension
     }
 }
 
@@ -88,7 +63,8 @@ extension RootAccessService {
     }
 
     /// A user edit to one control. A missing input makes the snapshot read-only.
-    func setPicture(_ control: PictureControl, to value: Int, basedOn snapshot: RootPicture) async throws -> RootPicture {
+    func setPicture(_ control: PictureControl, to value: Int, basedOn snapshot: RootPicture,
+                    stillCurrent: () -> Bool = { true }) async throws -> RootPicture {
         guard control.range.contains(value) else { throw RootPictureError.invalidValue }
         guard let old = snapshot.values[control], let input = snapshot.input,
               !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw RootPictureError.unavailable }
@@ -101,6 +77,7 @@ extension RootAccessService {
         var dimension = ["input": input, "pictureMode": current.mode]
         dimension["dynamicRange"] = current.dimension["dynamicRange"]
         try Task.checkCancellation()
+        guard stillCurrent() else { throw RootPictureError.stale }
         let reply = try await luna("luna://com.webos.settingsservice/setSystemSettings", parameters: [
             "category": "picture", "dimension": dimension, "settings": [control.rawValue: String(value)]
         ])

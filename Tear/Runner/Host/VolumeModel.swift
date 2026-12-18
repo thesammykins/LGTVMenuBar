@@ -1,3 +1,4 @@
+import Foundation
 import TearHost
 
 struct VolumeModel: TearTest {
@@ -15,18 +16,23 @@ struct VolumeModel: TearTest {
         var levels = VolumeState()
         var tv = 0
         var connected = true
-        var listeningToTV = true
+        var selected = "tv"
+        var listeningToTV: Bool { selected == "tv" }
         var speaker: Int?
         var request: (generation: Int, stillCurrent: Bool)?
         init(ctx: HostCtx) throws {}
 
         func act(_ action: Action, ctx: HostCtx) throws -> Bool {
             switch action.event {
-            case "tv", "speaker":
-                listeningToTV = action.event == "tv"
+            case "tv", "arylic", "room", "receiver":
+                selected = action.event
                 speaker = nil
                 request?.stillCurrent = false
-                levels.select(external: !listeningToTV)
+                levels.select(Self.targets[selected]!)
+            case "offline":
+                speaker = nil
+                request?.stillCurrent = false
+                levels.invalidateReading()
             case "subscription":
                 tv = action.level
                 levels.tv = .init(level: tv, muted: false)
@@ -40,16 +46,22 @@ struct VolumeModel: TearTest {
             default: connected.toggle()
             }
             let expected = listeningToTV ? tv : speaker
-            return levels.current?.level == expected && levels.current?.muted == expected.map { _ in !listeningToTV }
+            return levels.target == Self.targets[selected] && levels.current?.level == expected && levels.current?.muted == expected.map { _ in !listeningToTV }
                 && levels.canControl(tvConnected: connected) == (listeningToTV ? connected : speaker != nil)
         }
+
+        static let targets: [String: VolumeControlTarget] = [
+            "tv": .tv, "arylic": .arylic,
+            "room": .speaker(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!),
+            "receiver": .speaker(UUID(uuidString: "00000000-0000-0000-0000-000000000002")!)
+        ]
     }
 
     func info() -> TestInfo { TestInfo(id: "volume", description: "only the selected device owns volume, mute and keyboard capture", maxSteps: 32) }
     func hosts() -> [String: AnyTearHost] { ["mac": mainActorHost(Mac.self)] }
     func choices(_ w: World<Void>) -> [Choice<Action>] {
         [.generated(name: "audio", gen: g.object([
-            "event": g.element(["tv", "speaker", "subscription", "read", "reply", "connection"]),
+            "event": g.element(["tv", "arylic", "room", "receiver", "offline", "subscription", "read", "reply", "connection"]),
             "level": g.element([0, 1, 17, 98, 100])
         ], order: ["event", "level"]))]
     }

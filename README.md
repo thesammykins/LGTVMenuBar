@@ -19,13 +19,13 @@ If my LGTV Menubar app is useful to you, you can support its development.
 - **Power with your Mac**: turns the TV on when the Mac wakes and off when it sleeps. A TV showing another input or a streaming app is left alone.
 - **Display Lock**: holds the Mac's resolution, refresh rate and HDR, and optionally the TV's PC input label and picture mode, while the TV shows the Mac's input.
 - **Menu bar controls**: power, screen off, input, sound output and a volume slider weighted towards the quiet end.
-- **Volume keys**: use the keyboard's volume keys for the TV.
+- **Volume keys**: choose the TV or a saved speaker independently of the TV's audio output.
 - **Stays connected**: reconnects by itself after the TV or network drops, without waking the TV.
 - **Cannot loop**: automation that repeats too often pauses itself and tells you.
 - **Rooted TVs (optional)**: SSH or Telnet to a TV rooted with Homebrew Channel, with the key kept in the Keychain, for settings the normal connection cannot change.
 - **Newer webOS**: secure `wss://<tv>:3001` first, falling back to `ws://<tv>:3000`.
 - **Signed updates**: Sparkle 2 with signed GitHub release appcasts.
-- **Arylic routing**: send volume to an Arylic device in Arylic-enabled builds.
+- **Network audio**: control an Arylic amplifier, one Sonos room or a Yamaha MusicCast main zone.
 
 ## Requirements
 
@@ -105,6 +105,8 @@ Give the TV a fixed IP address on your router so it does not change.
 Everything else is in Settings, opened from the menu or with Command-comma:
 
 - **TV**: addresses, which input the Mac is plugged into, connection status.
+- **Sound**: choose **Add Speaker…**, enter the system, name and address, then **Check and Use**. Select the device for the slider and volume keys here or in the menu. Enable keyboard control in General. If the speaker stops answering, use **Retry** or explicitly choose LG TV.
+- **Picture**: on a rooted TV, adjust the active preset. Release a slider to apply it. Use **Read Again** after switching inputs or changing settings with the remote.
 - **Automation**: power and input behaviour, Wake-on-LAN options.
 - **Display**: Display Lock.
 - **Panel Care**: when the last pixel refresh ran, use since then, when the next is due, and making room for it while the Mac is locked or asleep, optionally only during set hours (rooted TVs).

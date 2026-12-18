@@ -50,6 +50,7 @@ public final class TVController: TVControllerProtocol {
     public var volume: Int { levels.current?.level ?? 0 }
     public var isMuted: Bool { levels.current?.muted ?? false }
     var hasVolumeReading: Bool { levels.current != nil }
+    var controlsSpeaker: Bool { levels.external }
     var audioGeneration: Int { levels.generation }
     private(set) var speakerProblem: String?
     private(set) var isScreenOff = false
@@ -98,13 +99,55 @@ public final class TVController: TVControllerProtocol {
     public var isArylicVolumeControlEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isArylicVolumeControlEnabled, forKey: arylicVolumeControlEnabledKey)
-            if oldValue != isArylicVolumeControlEnabled { selectAudioDevice() }
+            if oldValue != isArylicVolumeControlEnabled, volumeControlTarget == .arylic { selectAudioDevice() }
             logger.info("Arylic volume control \(self.isArylicVolumeControlEnabled ? "enabled" : "disabled")")
             logDiagnostic(level: "info", category: "TVController", message: "Arylic volume control \(self.isArylicVolumeControlEnabled ? "enabled" : "disabled")")
         }
     }
     
-    /// Volume control target (TV or Arylic) (persisted to UserDefaults)
+    private(set) var speakers: [Speaker] = []
+    private let speakersKey = "savedSpeakers"
+    private let legacyID = UUID()
+
+    var selectedSpeaker: Speaker? {
+        if levels.target == .arylic, let old = arylicSettings {
+            return Speaker(id: legacyID, name: "Arylic", system: .arylic, host: old.host, port: old.port, timeout: old.timeout)
+        }
+        guard case .speaker(let id) = volumeControlTarget else { return nil }
+        return speakers.first { $0.id == id }
+    }
+
+    func checkAndUse(_ speaker: Speaker) async throws {
+        if let problem = speaker.problem { throw LGTVError.commandFailed(problem) }
+        guard !speakers.contains(where: { $0.id != speaker.id && $0.label.localizedCaseInsensitiveCompare(speaker.label) == .orderedSame }) else {
+            throw LGTVError.commandFailed("Choose a different speaker name.")
+        }
+        let generation = audioGeneration
+        let status = try await speaker.client().getPlayerStatus()
+        try Task.checkCancellation()
+        guard generation == audioGeneration else { throw CancellationError() }
+        var updated = speakers
+        if let index = updated.firstIndex(where: { $0.id == speaker.id }) { updated[index] = speaker }
+        else { updated.append(speaker) }
+        UserDefaults.standard.set(try JSONEncoder().encode(updated), forKey: speakersKey)
+        speakers = updated
+        if volumeControlTarget == .speaker(speaker.id) { selectAudioDevice() }
+        else { volumeControlTarget = .speaker(speaker.id) }
+        if speaker.id == legacyID { arylicSettings = nil }
+        levels.receive(.init(level: status.volume, muted: status.isMuted), generation: audioGeneration)
+        refreshMediaKeyCapture()
+    }
+
+    func forgetSelectedSpeaker() throws {
+        let target = volumeControlTarget
+        let updated = speakers.filter { target != .speaker($0.id) }
+        let data = try JSONEncoder().encode(updated)
+        volumeControlTarget = .tv
+        if target == .arylic { arylicSettings = nil }
+        speakers = updated
+        UserDefaults.standard.set(data, forKey: speakersKey)
+    }
+
     public var volumeControlTarget: VolumeControlTarget = .tv {
         didSet {
             UserDefaults.standard.set(volumeControlTarget.rawValue, forKey: volumeControlTargetKey)
@@ -132,25 +175,33 @@ public final class TVController: TVControllerProtocol {
                 logger.info("Arylic settings cleared")
                 logDiagnostic(level: "info", category: "TVController", message: "Arylic settings cleared")
             }
-            selectAudioDevice()
+            if volumeControlTarget == .arylic { selectAudioDevice() }
         }
     }
 
     private func selectAudioDevice() {
         volumeTail = nil
         speakerProblem = nil
-        levels.select(external: isArylicVolumeControlEnabled && volumeControlTarget == .arylic)
+        levels.select(volumeControlTarget == .arylic && !isArylicVolumeControlEnabled ? .tv : volumeControlTarget)
+        switch levels.target {
+        case .tv: speakerClient = nil
+        case .arylic: speakerClient = arylicClient
+        case .speaker: speakerClient = selectedSpeaker?.client()
+        }
         refreshMediaKeyCapture()
-        if levels.external, arylicClient != nil {
-            let generation = audioGeneration
-            Task {
-                guard generation == audioGeneration else { return }
-                await refreshArylicStatus()
-            }
+        guard levels.external else { return }
+        guard speakerClient != nil else {
+            speakerProblem = "Speaker settings unavailable. Choose a device in Sound."
+            return
+        }
+        let generation = audioGeneration
+        Task {
+            guard generation == audioGeneration, !hasVolumeReading else { return }
+            await refreshSpeakerStatus()
         }
     }
-    
-    /// Arylic client (lazily created when settings are configured)
+
+    @ObservationIgnored private var speakerClient: SpeakerVolumeClientProtocol?
     private var arylicClient: SpeakerVolumeClientProtocol?
     #endif
     
@@ -942,7 +993,7 @@ public final class TVController: TVControllerProtocol {
             guard ContinuousClock.now < deadline else { throw LGTVError.requestTimedOut("Volume") }
             #if LOCAL_ARYLIC_BUILD
             if levels.external {
-                guard let client = arylicClient else { throw LGTVError.commandFailed("No speaker configured.") }
+                guard let client = speakerClient else { throw LGTVError.commandFailed("No speaker configured.") }
                 switch action {
                 case .refresh: break
                 case .up: try await client.volumeUp()
@@ -955,7 +1006,8 @@ public final class TVController: TVControllerProtocol {
                     return
                 case .set(let level):
                     try await client.setVolume(level)
-                    if let current = levels.speaker, client is ArylicVolumeClient {
+                    // These two protocols read the exact percentage back. MusicCast rounds to a receiver step.
+                    if let current = levels.speaker, client is ArylicVolumeClient || client is SonosVolumeClient {
                         levels.receive(.init(level: level, muted: current.muted), generation: generation)
                         return
                     }
@@ -988,7 +1040,7 @@ public final class TVController: TVControllerProtocol {
         } catch {
             if generation == audioGeneration, levels.external, !(error is CancellationError) {
                 speakerProblem = error.localizedDescription
-                levels.select(external: true)
+                levels.invalidateReading()
                 refreshMediaKeyCapture()
             }
             throw error
@@ -997,6 +1049,11 @@ public final class TVController: TVControllerProtocol {
 
     #if LOCAL_ARYLIC_BUILD
     public func refreshArylicStatus() async {
+        guard volumeControlTarget == .arylic else { return }
+        await refreshSpeakerStatus()
+    }
+
+    func refreshSpeakerStatus() async {
         guard levels.external else { return }
         defer { refreshMediaKeyCapture() }
         do { try await changeVolume(.refresh) }
@@ -1445,7 +1502,7 @@ public final class TVController: TVControllerProtocol {
 
     #if UX_TESTING_APP
     enum UXScenario: String, CaseIterable {
-        case connected, screenOff, appInFront, disconnected, pairingNeeded, connectionLost, automationPaused, noTV, rooted, pixelRefresh
+        case connected, screenOff, appInFront, disconnected, pairingNeeded, connectionLost, automationPaused, noTV, rooted, pixelRefresh, speakerOffline
     }
 
     /// Seed stable UI state for the regular-window UX validation build without writing user defaults.
@@ -1506,6 +1563,17 @@ public final class TVController: TVControllerProtocol {
             TVInputInfo(id: "HDMI_4", label: "HDMI 4", icon: "hdmi.png", isConnected: false)
         ]
         capabilities = fixtureCapabilities
+        #if LOCAL_ARYLIC_BUILD
+        volumeControlTarget = .tv
+        speakers = []
+        if scenario == .speakerOffline {
+            let speaker = Speaker(name: "Lounge", system: .sonos, host: "127.0.0.1", port: 1400)
+            speakers = [speaker]
+            volumeControlTarget = .speaker(speaker.id)
+            levels.invalidateReading()
+            speakerProblem = "Speaker unavailable."
+        }
+        #endif
         levels.tv = .init(level: 32, muted: false)
         isScreenOff = scenario == .screenOff
         foreground = scenario == .appInFront ? .app("netflix") : .input(.hdmi1)
@@ -1670,14 +1738,16 @@ public final class TVController: TVControllerProtocol {
     
     #if LOCAL_ARYLIC_BUILD
     private func loadArylicConfiguration() {
+        #if UX_TESTING_APP
+        return
+        #else
+        if let data = UserDefaults.standard.data(forKey: speakersKey),
+           let saved = try? JSONDecoder().decode([Speaker].self, from: data) {
+            let unique = Dictionary(grouping: saved, by: \.id)
+            speakers = saved.filter { $0.problem == nil && unique[$0.id]?.count == 1 }
+        }
         // Load Arylic volume control enabled flag
         isArylicVolumeControlEnabled = UserDefaults.standard.bool(forKey: arylicVolumeControlEnabledKey)
-        
-        // Load volume control target
-        if let targetString = UserDefaults.standard.string(forKey: volumeControlTargetKey),
-           let target = VolumeControlTarget(rawValue: targetString) {
-            volumeControlTarget = target
-        }
         
         // Load Arylic settings
         if let data = UserDefaults.standard.data(forKey: arylicSettingsKey) {
@@ -1691,6 +1761,11 @@ public final class TVController: TVControllerProtocol {
                 logger.error("Failed to decode Arylic settings: \(error.localizedDescription)")
             }
         }
+        if let raw = UserDefaults.standard.string(forKey: volumeControlTargetKey) {
+            // A missing or damaged external profile must never send keys to the TV.
+            volumeControlTarget = VolumeControlTarget(rawValue: raw) ?? .speaker(UUID())
+        }
+        #endif
     }
     #endif
     

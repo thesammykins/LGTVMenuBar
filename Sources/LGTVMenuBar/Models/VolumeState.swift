@@ -8,14 +8,19 @@ struct VolumeState: Sendable {
     var tv = Reading(level: 0, muted: false)
     private(set) var speaker: Reading?
     private(set) var generation = 0
-    private(set) var external = false
+    private(set) var target: VolumeControlTarget = .tv
+    var external: Bool { target != .tv }
 
     var current: Reading? { external ? speaker : tv }
     func canControl(tvConnected: Bool) -> Bool { external ? speaker != nil : tvConnected }
 
-    mutating func select(external: Bool) {
+    mutating func select(_ target: VolumeControlTarget) {
+        self.target = target
+        invalidateReading()
+    }
+
+    mutating func invalidateReading() {
         generation += 1
-        self.external = external
         speaker = nil
     }
 

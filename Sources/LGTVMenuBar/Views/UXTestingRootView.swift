@@ -27,7 +27,7 @@ struct UXTestingRootView: View {
 
                     panel("Settings") {
                         Picker("Pane", selection: $pane) {
-                            ForEach([SettingsWindowController.Pane.tv, .automation, .display, .panelCare, .general, .advanced], id: \.self) { pane in
+                            ForEach(SettingsWindowController.Pane.allCases, id: \.self) { pane in
                                 Text(pane.title).tag(pane)
                             }
                         }
@@ -41,7 +41,9 @@ struct UXTestingRootView: View {
                             case .display: DisplaySettingsPane(controller: controller, displayLock: displayLock)
                             case .panelCare: PanelCareSettingsPane(controller: controller)
                             case .general: GeneralSettingsPane(controller: controller, softwareUpdates: nil)
-                            case .advanced, .arylic: AdvancedSettingsPane(controller: controller)
+                            case .advanced: AdvancedSettingsPane(controller: controller)
+                            case .sound: SoundSettingsPane(controller: controller)
+                            case .picture: PictureSettingsPane(controller: controller)
                             }
                         }
                         .frame(width: SettingsWindowController.paneWidth, height: pane.height)
