@@ -18,6 +18,7 @@ public final class TVController: TVControllerProtocol {
     public private(set) var connectionState: ConnectionState = .disconnected {
         didSet {
             if oldValue != connectionState {
+                if !connectionState.isConnected { isScreenOff = false }
                 logDiagnostic(level: "info", category: "TVController", message: "Connection state changed", metadata: ["oldState": "\(oldValue)", "newState": "\(connectionState)"])
                 connectionStateDidChange?(connectionState)
                 Task { await updateMediaKeyCapture() }
@@ -45,11 +46,15 @@ public final class TVController: TVControllerProtocol {
     /// TV capabilities (populated after connection)
     public private(set) var capabilities: TVCapabilities?
     
-    /// Current volume level (0-100)
-    public private(set) var volume: Int = 0
-    
-    /// Whether TV is muted
-    public private(set) var isMuted: Bool = false
+    private var levels = VolumeState()
+    public var volume: Int { levels.current?.level ?? 0 }
+    public var isMuted: Bool { levels.current?.muted ?? false }
+    var hasVolumeReading: Bool { levels.current != nil }
+    var audioGeneration: Int { levels.generation }
+    private(set) var speakerProblem: String?
+    private(set) var isScreenOff = false
+    @ObservationIgnored private var volumeTail: Task<Void, Error>?
+    @ObservationIgnored private var volumeSequence = 0
     
     /// The TV input in front, or nil when the TV is showing an app or nothing is known.
     public private(set) var currentInput: TVInputType?
@@ -93,6 +98,7 @@ public final class TVController: TVControllerProtocol {
     public var isArylicVolumeControlEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isArylicVolumeControlEnabled, forKey: arylicVolumeControlEnabledKey)
+            if oldValue != isArylicVolumeControlEnabled { selectAudioDevice() }
             logger.info("Arylic volume control \(self.isArylicVolumeControlEnabled ? "enabled" : "disabled")")
             logDiagnostic(level: "info", category: "TVController", message: "Arylic volume control \(self.isArylicVolumeControlEnabled ? "enabled" : "disabled")")
         }
@@ -105,12 +111,7 @@ public final class TVController: TVControllerProtocol {
             logger.info("Volume control target changed to \(self.volumeControlTarget.rawValue)")
             logDiagnostic(level: "info", category: "TVController", message: "Volume control target changed", metadata: ["target": volumeControlTarget.rawValue])
             
-            // Refresh Arylic status when switching to Arylic target
-            if volumeControlTarget == .arylic && isArylicVolumeControlEnabled {
-                Task {
-                    await refreshArylicStatus()
-                }
-            }
+            if oldValue != volumeControlTarget { selectAudioDevice() }
         }
     }
     
@@ -131,11 +132,26 @@ public final class TVController: TVControllerProtocol {
                 logger.info("Arylic settings cleared")
                 logDiagnostic(level: "info", category: "TVController", message: "Arylic settings cleared")
             }
+            selectAudioDevice()
+        }
+    }
+
+    private func selectAudioDevice() {
+        volumeTail = nil
+        speakerProblem = nil
+        levels.select(external: isArylicVolumeControlEnabled && volumeControlTarget == .arylic)
+        refreshMediaKeyCapture()
+        if levels.external, arylicClient != nil {
+            let generation = audioGeneration
+            Task {
+                guard generation == audioGeneration else { return }
+                await refreshArylicStatus()
+            }
         }
     }
     
     /// Arylic client (lazily created when settings are configured)
-    private var arylicClient: ArylicVolumeClientProtocol?
+    private var arylicClient: SpeakerVolumeClientProtocol?
     #endif
     
     // MARK: - Services
@@ -567,13 +583,6 @@ public final class TVController: TVControllerProtocol {
         }
 
         await requestDeviceDetailsCommands()
-        
-        #if LOCAL_ARYLIC_BUILD
-        // Refresh Arylic status if target is Arylic
-        if volumeControlTarget == .arylic && isArylicVolumeControlEnabled {
-            await refreshArylicStatus()
-        }
-        #endif
     }
     
     /// Disconnect because the user asked to. The app stays disconnected until the user connects
@@ -889,11 +898,13 @@ public final class TVController: TVControllerProtocol {
     /// Turn off the TV screen (display only, TV stays on)
     public func screenOff() async throws {
         try await sendScreenCommand(.screenOff, luna: "luna://com.webos.service.tvpower/power/turnOffScreen")
+        isScreenOff = true
     }
     
     /// Turn on the TV screen
     public func screenOn() async throws {
         try await sendScreenCommand(.screenOn, luna: "luna://com.webos.service.tvpower/power/turnOnScreen")
+        isScreenOff = false
     }
 
     /// Current firmware (an LG C2 on webOS 22) answers the screen commands with "401
@@ -910,139 +921,86 @@ public final class TVController: TVControllerProtocol {
     
     // MARK: - Volume Control
     
-    /// Increase volume
-    public func volumeUp() async throws {
-        #if LOCAL_ARYLIC_BUILD
-        if isArylicVolumeControlEnabled && volumeControlTarget == .arylic {
-            guard let client = arylicClient else {
-                logger.error("Arylic client not configured")
-                throw LGTVError.tvNotFound
-            }
-            do {
-                try await client.volumeUp()
-                await refreshArylicStatus()
-                logger.info("Arylic volume increased")
-            } catch {
-                logger.error("Failed to increase Arylic volume: \(error.localizedDescription)")
-                logDiagnostic(level: "error", category: "TVController", message: "Failed to increase Arylic volume", metadata: ["error": error.localizedDescription])
-                throw error
-            }
-            return
-        }
-        #endif
-        try await webOSClient.sendCommand(.volumeUp)
-    }
-    
-    /// Decrease volume
-    public func volumeDown() async throws {
-        #if LOCAL_ARYLIC_BUILD
-        if isArylicVolumeControlEnabled && volumeControlTarget == .arylic {
-            guard let client = arylicClient else {
-                logger.error("Arylic client not configured")
-                throw LGTVError.tvNotFound
-            }
-            do {
-                try await client.volumeDown()
-                await refreshArylicStatus()
-                logger.info("Arylic volume decreased")
-            } catch {
-                logger.error("Failed to decrease Arylic volume: \(error.localizedDescription)")
-                logDiagnostic(level: "error", category: "TVController", message: "Failed to decrease Arylic volume", metadata: ["error": error.localizedDescription])
-                throw error
-            }
-            return
-        }
-        #endif
-        try await webOSClient.sendCommand(.volumeDown)
-    }
-    
-    /// Set specific volume level
-    public func setVolume(_ level: Int) async throws {
-        let clampedLevel = max(0, min(100, level))
-        #if LOCAL_ARYLIC_BUILD
-        if isArylicVolumeControlEnabled && volumeControlTarget == .arylic {
-            guard let client = arylicClient else {
-                logger.error("Arylic client not configured")
-                throw LGTVError.tvNotFound
-            }
-            do {
-                try await client.setVolume(clampedLevel)
-                self.volume = clampedLevel
-                logger.info("Arylic volume set to \(clampedLevel)")
-            } catch {
-                logger.error("Failed to set Arylic volume: \(error.localizedDescription)")
-                logDiagnostic(level: "error", category: "TVController", message: "Failed to set Arylic volume", metadata: ["error": error.localizedDescription])
-                throw error
-            }
-            return
-        }
-        #endif
+    public func volumeUp() async throws { try await changeVolume(.up) }
+    public func volumeDown() async throws { try await changeVolume(.down) }
+    public func toggleMute() async throws { try await changeVolume(.toggleMute) }
+    public func setVolume(_ level: Int) async throws { try await changeVolume(.set(min(100, max(0, level)))) }
 
-        guard soundOutput.supportsVolumeSlider else {
-            logger.info("Ignoring absolute volume set for sound output \(self.soundOutput.displayName)")
-            logDiagnostic(
-                level: "info",
-                category: "TVController",
-                message: "Ignored absolute volume set for unsupported sound output",
-                metadata: [
-                    "requestedVolume": "\(clampedLevel)",
-                    "soundOutput": soundOutput.displayName,
-                    "soundOutputRaw": soundOutput.rawValue
-                ]
-            )
-            return
-        }
+    private enum VolumeAction { case up, down, toggleMute, set(Int), refresh }
 
-        try await webOSClient.sendCommand(.setVolume(clampedLevel))
-        self.volume = clampedLevel
-    }
-    
-    /// Toggle mute
-    public func toggleMute() async throws {
-        #if LOCAL_ARYLIC_BUILD
-        if isArylicVolumeControlEnabled && volumeControlTarget == .arylic {
-            guard let client = arylicClient else {
-                logger.error("Arylic client not configured")
-                throw LGTVError.tvNotFound
+    // A held key can otherwise read the same starting level repeatedly. Never replay a
+    // backlog against a different speaker or after a long network stall.
+    private func changeVolume(_ action: VolumeAction) async throws {
+        let generation = audioGeneration
+        let previous = volumeTail
+        let deadline = ContinuousClock.now + .seconds(1)
+        volumeSequence += 1
+        let sequence = volumeSequence
+        let task = Task { @MainActor in
+            if let previous, case .failure = await previous.result { throw CancellationError() }
+            guard generation == audioGeneration else { throw CancellationError() }
+            guard ContinuousClock.now < deadline else { throw LGTVError.requestTimedOut("Volume") }
+            #if LOCAL_ARYLIC_BUILD
+            if levels.external {
+                guard let client = arylicClient else { throw LGTVError.commandFailed("No speaker configured.") }
+                switch action {
+                case .refresh: break
+                case .up: try await client.volumeUp()
+                case .down: try await client.volumeDown()
+                case .toggleMute:
+                    let status = try await client.getPlayerStatus()
+                    guard generation == audioGeneration else { throw CancellationError() }
+                    try await client.setMute(!status.isMuted)
+                    levels.receive(.init(level: status.volume, muted: !status.isMuted), generation: generation)
+                    return
+                case .set(let level):
+                    try await client.setVolume(level)
+                    if let current = levels.speaker, client is ArylicVolumeClient {
+                        levels.receive(.init(level: level, muted: current.muted), generation: generation)
+                        return
+                    }
+                }
+                guard generation == audioGeneration else { throw CancellationError() }
+                let status = try await client.getPlayerStatus()
+                levels.receive(.init(level: status.volume, muted: status.isMuted), generation: generation)
+                return
             }
-            let newMuteState = !isMuted
-            do {
-                try await client.setMute(newMuteState)
-                isMuted = newMuteState
-                logger.info("Arylic mute toggled to \(newMuteState)")
-            } catch {
-                logger.error("Failed to toggle Arylic mute: \(error.localizedDescription)")
-                logDiagnostic(level: "error", category: "TVController", message: "Failed to toggle Arylic mute", metadata: ["error": error.localizedDescription])
-                throw error
+            #endif
+            switch action {
+            case .refresh: break
+            case .up: try await webOSClient.sendCommand(.volumeUp)
+            case .down: try await webOSClient.sendCommand(.volumeDown)
+            case .toggleMute:
+                let muted = !levels.tv.muted
+                try await webOSClient.sendCommand(muted ? .mute : .unmute)
+                levels.tv.muted = muted
+            case .set(let level):
+                guard soundOutput.supportsVolumeSlider else { throw LGTVError.commandFailed("Use the volume buttons for this output.") }
+                try await webOSClient.sendCommand(.setVolume(level))
+                levels.tv.level = level
             }
-            return
         }
-        #endif
-        // Decided before the request: the TV's own update can arrive while it is in flight.
-        let target = !isMuted
-        try await webOSClient.sendCommand(target ? .mute : .unmute)
-        isMuted = target
-    }
-    
-    #if LOCAL_ARYLIC_BUILD
-    /// Refresh volume and mute state from Arylic device
-    public func refreshArylicStatus() async {
-        guard isArylicVolumeControlEnabled,
-              volumeControlTarget == .arylic,
-              let client = arylicClient else {
-            return
-        }
-        
+        volumeTail = task
+        defer { if sequence == volumeSequence { volumeTail = nil } }
         do {
-            let status = try await client.getPlayerStatus()
-            self.volume = status.volume
-            self.isMuted = status.isMuted
-            logger.info("Refreshed Arylic status: volume=\(status.volume), muted=\(status.isMuted)")
-            logDiagnostic(level: "debug", category: "TVController", message: "Refreshed Arylic status", metadata: ["volume": "\(status.volume)", "isMuted": "\(status.isMuted)"])
+            try await task.value
+            if generation == audioGeneration { speakerProblem = nil }
         } catch {
-            logger.error("Failed to refresh Arylic status: \(error.localizedDescription)")
-            logDiagnostic(level: "error", category: "TVController", message: "Failed to refresh Arylic status", metadata: ["error": error.localizedDescription])
+            if generation == audioGeneration, levels.external, !(error is CancellationError) {
+                speakerProblem = error.localizedDescription
+                levels.select(external: true)
+                refreshMediaKeyCapture()
+            }
+            throw error
         }
+    }
+
+    #if LOCAL_ARYLIC_BUILD
+    public func refreshArylicStatus() async {
+        guard levels.external else { return }
+        defer { refreshMediaKeyCapture() }
+        do { try await changeVolume(.refresh) }
+        catch { logDiagnostic(level: "error", category: "TVController", message: "Speaker unavailable", metadata: ["error": error.localizedDescription]) }
     }
     #endif
     
@@ -1487,7 +1445,7 @@ public final class TVController: TVControllerProtocol {
 
     #if UX_TESTING_APP
     enum UXScenario: String, CaseIterable {
-        case connected, appInFront, disconnected, pairingNeeded, connectionLost, automationPaused, noTV, rooted, pixelRefresh
+        case connected, screenOff, appInFront, disconnected, pairingNeeded, connectionLost, automationPaused, noTV, rooted, pixelRefresh
     }
 
     /// Seed stable UI state for the regular-window UX validation build without writing user defaults.
@@ -1548,8 +1506,8 @@ public final class TVController: TVControllerProtocol {
             TVInputInfo(id: "HDMI_4", label: "HDMI 4", icon: "hdmi.png", isConnected: false)
         ]
         capabilities = fixtureCapabilities
-        volume = 32
-        isMuted = false
+        levels.tv = .init(level: 32, muted: false)
+        isScreenOff = scenario == .screenOff
         foreground = scenario == .appInFront ? .app("netflix") : .input(.hdmi1)
         currentInput = foreground.input
         panelCare = scenario == .rooted || scenario == .pixelRefresh
@@ -1606,8 +1564,7 @@ public final class TVController: TVControllerProtocol {
         webOSClient.setVolumeChangeCallback { [weak self] volume, isMuted in
             guard let self = self else { return }
             Task { @MainActor [weak self] in
-                self?.volume = volume
-                self?.isMuted = isMuted
+                self?.levels.tv = .init(level: volume, muted: isMuted)
             }
         }
         
@@ -1726,8 +1683,9 @@ public final class TVController: TVControllerProtocol {
         if let data = UserDefaults.standard.data(forKey: arylicSettingsKey) {
             do {
                 let settings = try JSONDecoder().decode(ArylicSettings.self, from: data)
+                guard InputValidation.host(settings.host) == nil, (1...65535).contains(settings.port),
+                      (0...60).contains(settings.timeout), settings.timeout > 0 else { throw LGTVError.invalidResponse }
                 arylicSettings = settings
-                arylicClient = ArylicVolumeClient(settings: settings)
                 logger.info("Loaded Arylic settings: \(settings.host):\(settings.port)")
             } catch {
                 logger.error("Failed to decode Arylic settings: \(error.localizedDescription)")
@@ -2224,6 +2182,7 @@ public final class TVController: TVControllerProtocol {
 
     private func handlePowerStateChange(_ status: TVPowerStatus) {
         guard connectionState.isConnected else { return }
+        if status.normalizedState != .unknown { isScreenOff = status.normalizedState == .screenOff }
         let isInStandby = status.normalizedState == .activeStandby || status.normalizedState == .off
         if isInStandby != tvReportedStandby {
             logDiagnostic(level: "info", category: "TVController", message: "TV power state changed", metadata: status.diagnosticMetadata)
@@ -2352,7 +2311,7 @@ public final class TVController: TVControllerProtocol {
     }
     
     private func updateMediaKeyCapture() async {
-        if isMediaKeyControlEnabled && connectionState.isConnected {
+        if isMediaKeyControlEnabled && levels.canControl(tvConnected: connectionState.isConnected) {
             if !mediaKeyManager.hasAccessibilityPermission {
                 // The preference is kept: permission is lost on every ad-hoc rebuild, and
                 // silently switching the setting off made users re-enable it each time.
@@ -2388,12 +2347,7 @@ public final class TVController: TVControllerProtocol {
     }
     
     private func handleMediaKey(_ key: MediaKey) async {
-        #if LOCAL_ARYLIC_BUILD
-        let arylicTargeted = isArylicVolumeControlEnabled && volumeControlTarget == .arylic
-        #else
-        let arylicTargeted = false
-        #endif
-        guard connectionState.isConnected || arylicTargeted else { return }
+        guard isMediaKeyControlEnabled, levels.canControl(tvConnected: connectionState.isConnected) else { return }
         
         do {
             switch key {

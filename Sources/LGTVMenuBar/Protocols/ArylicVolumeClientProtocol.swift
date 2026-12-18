@@ -1,10 +1,7 @@
 import Foundation
 
-/// Protocol for interacting with Arylic audio device volume control API.
-///
-/// Arylic devices expose a TCP API at `{host}:{port}` using the Arylic binary TCP protocol
-/// for controlling playback and volume.
-public protocol ArylicVolumeClientProtocol: Sendable {
+/// A room or amplifier. A successful write includes checking the device's readback.
+public protocol SpeakerVolumeClientProtocol: Sendable {
     /// Retrieves the current player status including volume and mute state.
     ///
     /// - Returns: A tuple containing the current volume (0-100) and mute state
@@ -33,3 +30,5 @@ public protocol ArylicVolumeClientProtocol: Sendable {
     /// - Throws: Network errors
     func setMute(_ muted: Bool) async throws
 }
+
+public typealias ArylicVolumeClientProtocol = SpeakerVolumeClientProtocol

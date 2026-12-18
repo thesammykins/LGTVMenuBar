@@ -13,8 +13,6 @@ struct MenuBarView: View {
     let onOpenSettings: (SettingsWindowController.Pane?) -> Void
 
     @State private var actionProblem: String?
-    @State private var audioOutputType: AudioOutputType = .unknown
-    @State private var audioService = AudioOutputService()
 
     init(
         controller: TVController,
@@ -32,25 +30,18 @@ struct MenuBarView: View {
 
             notices
 
-            Divider()
-
+            if controller.connectionState.isConnected || arylicOnly {
+                VolumeControls(controller: controller)
+                    .id(controller.audioGeneration)
+            }
             if controller.configuration == nil {
                 Button("Set Up TV…") { onOpenSettings(.tv) }
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Divider()
             } else if controller.connectionState.isConnected {
-                ConnectedControls(controller: controller, showsSoundOutput: showsSoundOutput, perform: perform)
-                Divider()
-                VolumeControls(controller: controller, perform: perform)
-                Divider()
+                ConnectedControls(controller: controller)
             } else {
-                if arylicOnly {
-                    VolumeControls(controller: controller, perform: perform)
-                    Divider()
-                }
                 DisconnectedControls(controller: controller, report: { actionProblem = $0 })
-                Divider()
             }
 
             HStack {
@@ -69,14 +60,7 @@ struct MenuBarView: View {
         }
         .padding()
         .frame(width: 300)
-        .task {
-            audioOutputType = audioService.currentOutputType
-            audioService.startMonitoring { newType in
-                Task { @MainActor in
-                    audioOutputType = newType
-                }
-            }
-        }
+        .onChange(of: controller.connectionState.isConnected) { actionProblem = nil }
     }
 
     @ViewBuilder
@@ -112,14 +96,6 @@ struct MenuBarView: View {
         }
     }
 
-    private var showsSoundOutput: Bool {
-        #if LOCAL_ARYLIC_BUILD
-        return audioOutputType == .hdmi || controller.volumeControlTarget == .arylic
-        #else
-        return audioOutputType == .hdmi
-        #endif
-    }
-
     private var arylicOnly: Bool {
         #if LOCAL_ARYLIC_BUILD
         return controller.isArylicVolumeControlEnabled && controller.volumeControlTarget == .arylic
@@ -128,17 +104,6 @@ struct MenuBarView: View {
         #endif
     }
 
-    /// Runs a control's action and shows a failure in the popover instead of an alert.
-    private func perform(_ action: @escaping () async throws -> Void) {
-        actionProblem = nil
-        Task {
-            do {
-                try await action()
-            } catch {
-                actionProblem = error.localizedDescription
-            }
-        }
-    }
 }
 
 // MARK: - Disconnected
@@ -206,8 +171,10 @@ private struct DisconnectedControls: View {
 
 private struct ConnectedControls: View {
     let controller: TVController
-    let showsSoundOutput: Bool
-    let perform: (@escaping () async throws -> Void) -> Void
+    private enum Control { case input, sound, power }
+    @State private var pending: Control?
+    @State private var failure: (control: Control, message: String)?
+    @State private var confirming = false
 
     private enum SoundChoice: Hashable {
         case tv(TVSoundOutput)
@@ -215,45 +182,73 @@ private struct ConnectedControls: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button {
-                perform { try await controller.powerOff() }
-            } label: {
-                Label("Turn Off", systemImage: "power")
-                    .frame(maxWidth: .infinity)
-            }
-            Button {
-                perform { try await controller.screenOff() }
-            } label: {
-                Label("Screen Off", systemImage: "moon.fill")
-                    .frame(maxWidth: .infinity)
-            }
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-
         Picker("Input", selection: inputBinding) {
             if controller.currentInput == nil {
                 Text("TV app").tag(TVInputType?.none)
-                Divider()
             }
             ForEach(controller.inputChoices, id: \.input) { choice in
                 Text(choice.title).tag(TVInputType?.some(choice.input))
             }
         }
+        .disabled(pending != nil)
+        notice(for: .input)
 
-        if showsSoundOutput {
-            Picker("Sound", selection: soundBinding) {
-                ForEach(soundOutputs, id: \.self) { output in
-                    Text(output.displayName).tag(SoundChoice.tv(output))
-                }
-                #if LOCAL_ARYLIC_BUILD
-                if controller.isArylicVolumeControlEnabled {
-                    Divider()
-                    Text("Arylic").tag(SoundChoice.arylic)
-                }
-                #endif
+        Picker("Sound", selection: soundBinding) {
+            ForEach(soundOutputs, id: \.self) { output in
+                Text(output.displayName).tag(SoundChoice.tv(output))
             }
+            #if LOCAL_ARYLIC_BUILD
+            if controller.isArylicVolumeControlEnabled {
+                Text("Arylic").tag(SoundChoice.arylic)
+            }
+            #endif
+        }
+        .disabled(pending != nil)
+        notice(for: .sound)
+
+        HStack(spacing: 8) {
+            if confirming {
+                Button { confirming = false } label: { Text("Cancel").frame(maxWidth: .infinity) }
+                Button(role: .destructive) {
+                    perform(.power) { try await controller.powerOff() }
+                } label: { Text("Turn Off TV").frame(maxWidth: .infinity) }
+            } else {
+                Button { confirming = true } label: {
+                    Label("Turn Off TV…", systemImage: "power").frame(maxWidth: .infinity)
+                }
+                Button {
+                    let turnOn = controller.isScreenOff
+                    perform(.power) {
+                        if turnOn { try await controller.screenOn() } else { try await controller.screenOff() }
+                    }
+                } label: {
+                    Label(controller.isScreenOff ? "Screen On" : "Screen Off", systemImage: controller.isScreenOff ? "sun.max" : "moon.fill")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(pending != nil)
+        .onDisappear { confirming = false }
+        .onChange(of: controller.foreground) { confirming = false }
+        notice(for: .power)
+    }
+
+    @ViewBuilder private func notice(for control: Control) -> some View {
+        if let failure, failure.control == control {
+            InlineNotice(kind: .failure, text: failure.message)
+        }
+    }
+
+    private func perform(_ control: Control, _ action: @escaping () async throws -> Void) {
+        failure = nil
+        confirming = false
+        pending = control
+        Task {
+            defer { pending = nil }
+            do { try await action() }
+            catch { failure = (control, error.localizedDescription) }
         }
     }
 
@@ -262,7 +257,7 @@ private struct ConnectedControls: View {
             get: { controller.currentInput },
             set: { newValue in
                 guard let newValue, newValue != controller.currentInput else { return }
-                perform { try await controller.switchInput(newValue) }
+                perform(.input) { try await controller.switchInput(newValue) }
             }
         )
     }
@@ -280,7 +275,7 @@ private struct ConnectedControls: View {
         Binding(
             get: {
                 #if LOCAL_ARYLIC_BUILD
-                if controller.volumeControlTarget == .arylic { return .arylic }
+                if controller.isArylicVolumeControlEnabled && controller.volumeControlTarget == .arylic { return .arylic }
                 #endif
                 return .tv(controller.soundOutput)
             },
@@ -288,11 +283,11 @@ private struct ConnectedControls: View {
                 switch choice {
                 case .arylic:
                     #if LOCAL_ARYLIC_BUILD
-                    controller.volumeControlTarget = .arylic
+                    perform(.sound) { controller.volumeControlTarget = .arylic }
                     #endif
                 case .tv(let output):
-                    perform {
-                        try await controller.setSoundOutput(output)
+                    perform(.sound) {
+                        if output != controller.soundOutput { try await controller.setSoundOutput(output) }
                         #if LOCAL_ARYLIC_BUILD
                         controller.volumeControlTarget = .tv
                         #endif
@@ -307,22 +302,64 @@ private struct ConnectedControls: View {
 
 private struct VolumeControls: View {
     let controller: TVController
-    let perform: (@escaping () async throws -> Void) -> Void
+    @State private var failure: String?
+    @State private var retryLevel: Int?
+    @State private var sending = false
 
     @State private var sliderPosition = 0.5
     @State private var isDragging = false
 
     var body: some View {
         Group {
-            if controller.soundOutput.supportsVolumeSlider || arylicTargeted {
+            if !controller.hasVolumeReading {
+                #if LOCAL_ARYLIC_BUILD
+                if let problem = controller.speakerProblem { InlineNotice(kind: .failure, text: problem) }
+                Button("Read Volume") { perform { await controller.refreshArylicStatus() } }
+                #endif
+            } else if controller.soundOutput.supportsVolumeSlider || arylicTargeted {
                 sliderControl
             } else {
                 stepControl
             }
         }
+        .disabled(sending)
         .onAppear { sliderPosition = VolumeCurve.volumeToSlider(controller.volume) }
         .onChange(of: controller.volume) { _, newValue in
             if !isDragging { sliderPosition = VolumeCurve.volumeToSlider(newValue) }
+        }
+        .onChange(of: controller.soundOutput) { failure = nil; retryLevel = nil }
+        if let failure {
+            HStack {
+                InlineNotice(kind: .failure, text: failure)
+                if let retryLevel {
+                    Button("Retry \(retryLevel)") { send(retryLevel) }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    private func send(_ level: Int) {
+        perform(level: level) { try await controller.setVolume(level) }
+    }
+
+    private func perform(level: Int? = nil, _ action: @escaping () async throws -> Void) {
+        let generation = controller.audioGeneration
+        let output = controller.soundOutput
+        failure = nil
+        retryLevel = nil
+        sending = true
+        Task {
+            defer {
+                sending = false
+                sliderPosition = VolumeCurve.volumeToSlider(controller.volume)
+            }
+            guard generation == controller.audioGeneration, output == controller.soundOutput else { return }
+            do { try await action() }
+            catch {
+                guard generation == controller.audioGeneration, output == controller.soundOutput else { return }
+                failure = level == nil ? error.localizedDescription : "Last confirmed volume: \(controller.volume)."
+                retryLevel = level
+            }
         }
     }
 
@@ -343,7 +380,7 @@ private struct VolumeControls: View {
                 isDragging = editing
                 if !editing {
                     let volume = VolumeCurve.sliderToVolume(sliderPosition)
-                    perform { try await controller.setVolume(volume) }
+                    send(volume)
                 }
             }
             .labelsHidden()
@@ -357,7 +394,7 @@ private struct VolumeControls: View {
                 }
             }
 
-            Text("\(VolumeCurve.sliderToVolume(sliderPosition))")
+            Text(sending ? "…" : "\(VolumeCurve.sliderToVolume(sliderPosition))")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 28, alignment: .trailing)

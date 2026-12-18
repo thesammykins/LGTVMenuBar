@@ -29,20 +29,15 @@ struct GeneralSettingsPane: View {
             }
 
             Section {
-                Toggle("Use the keyboard volume keys for the TV", isOn: $controller.isMediaKeyControlEnabled)
+                Toggle("Use the keyboard volume keys", isOn: $controller.isMediaKeyControlEnabled)
 
                 if !hasAccessibilityPermission {
                     InlineNotice(kind: .warning, text: "macOS needs your permission before the app can see the volume keys.")
                     Button("Open Accessibility Settings…", action: requestAccessibilityPermission)
-                } else if controller.isMediaKeyControlEnabled {
-                    InlineNotice(
-                        kind: controller.connectionState.isConnected ? .success : .info,
-                        text: controller.connectionState.isConnected ? "The volume keys control the TV." : "The volume keys will control the TV once it is connected."
-                    )
                 }
 
                 #if LOCAL_ARYLIC_BUILD
-                Toggle("Send volume to the Arylic device", isOn: $controller.isArylicVolumeControlEnabled)
+                Toggle("Show Arylic in Sound", isOn: $controller.isArylicVolumeControlEnabled)
                 #endif
             } header: {
                 Text("Volume Keys")

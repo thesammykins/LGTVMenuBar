@@ -1,0 +1,26 @@
+/// WebOS keeps sending volume updates even while another device owns the controls.
+struct VolumeState: Sendable {
+    struct Reading: Equatable, Sendable {
+        var level: Int
+        var muted: Bool
+    }
+
+    var tv = Reading(level: 0, muted: false)
+    private(set) var speaker: Reading?
+    private(set) var generation = 0
+    private(set) var external = false
+
+    var current: Reading? { external ? speaker : tv }
+    func canControl(tvConnected: Bool) -> Bool { external ? speaker != nil : tvConnected }
+
+    mutating func select(external: Bool) {
+        generation += 1
+        self.external = external
+        speaker = nil
+    }
+
+    mutating func receive(_ reading: Reading, generation: Int) {
+        guard external, generation == self.generation else { return }
+        speaker = reading
+    }
+}

@@ -33,8 +33,6 @@ struct AutomationSettingsPane: View {
             }
         } header: {
             Text("Paused")
-        } footer: {
-            SectionFooter("This guard stops the app from switching the TV on and off, or flipping inputs, in a loop. If it keeps tripping, export the diagnostic log from the Advanced pane.")
         }
     }
 
@@ -45,11 +43,11 @@ struct AutomationSettingsPane: View {
             Toggle("Also when opening the menu", isOn: controller.configurationBinding(\.wakeOnMenuOpen, default: true))
                 .disabled(controller.configuration?.wakeWithMac != true)
                 .padding(.leading, 20)
-            Toggle("Turn the TV off when the display sleeps", isOn: controller.configurationBinding(\.sleepWithMac, default: true))
+            Toggle("Sleep the TV with the Mac", isOn: controller.configurationBinding(\.sleepWithMac, default: true))
         } header: {
             Text("Power")
         } footer: {
-            SectionFooter("The TV is only turned off while it shows the Mac's input. If someone is watching another input or a TV app, it is left on.")
+            SectionFooter("Display sleep blanks the screen. Mac sleep turns the TV off. Other inputs and TV apps stay on.")
         }
     }
 
@@ -60,7 +58,7 @@ struct AutomationSettingsPane: View {
         } header: {
             Text("Input")
         } footer: {
-            SectionFooter("The input is never switched on a TV that was already on. The PC label makes the TV show full-colour text without sharpening and with lower delay.")
+            SectionFooter("The input stays put if the TV was already on.")
         }
     }
 

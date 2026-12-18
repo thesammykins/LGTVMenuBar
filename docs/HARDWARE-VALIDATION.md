@@ -71,6 +71,18 @@ first, and export the log if anything misbehaves.
 
 ## Written from documentation, not yet tried
 
+- Arylic: confirm the checksum and immediate volume/mute readback on the amplifier. Hold a
+  volume key, switch to the TV, then disconnect the TV with Arylic selected. Confirm only the
+  selected device changes, and keys return to macOS if the speaker stops answering.
+- Sonos and MusicCast transports: compare individual room volume and mute against the Sonos
+  app, and Yamaha main-zone steps and configured maximum against the receiver. Loopback only
+  so far. No group, secondary-zone or power commands.
+- Root picture service: on an owned C2, check the reported input, mode and available controls
+  under SDR and HDR. Change one by one step, verify the readback and restore it. A missing input
+  must leave the controls read-only. Switch inputs between reading and editing to check refusal.
+- Display Lock: after a storm, a fourth loss less than a minute after the third should delay
+  writes for another full minute even when the first losses have left the counting window.
+
 | Area | Assumption | How to check |
 | --- | --- | --- |
 | PC label write | `luna://com.webos.service.eim/setDeviceInfo` with `{id, icon, label}` succeeds from the root shell, and through the notification service without root | Rename HDMI 1 on the TV, turn on "Keep the input labelled as a PC" in Display Lock, and watch it change back. Repeat with root access off. |

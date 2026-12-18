@@ -53,7 +53,6 @@ struct DisplaySettingsPane: View {
 
             Picker("While the TV shows", selection: controller.configurationBinding(\.displayLock.inputID, default: "")) {
                 Text("The Mac's input").tag("")
-                Divider()
                 ForEach(controller.inputChoices, id: \.input) { choice in
                     Text(choice.title).tag(choice.input.rawValue)
                 }
@@ -61,13 +60,10 @@ struct DisplaySettingsPane: View {
 
             Picker("Display", selection: controller.configurationBinding(\.displayLock.displayUUID, default: nil)) {
                 Text("Detect the LG TV").tag(String?.none)
-                Divider()
                 ForEach(displays) { display in
                     Text(display.name).tag(String?.some(display.uuid))
                 }
             }
-        } footer: {
-            SectionFooter("The settings below are put back whenever they change while the TV shows that input. On any other input or TV app, nothing is touched.")
         }
     }
 
@@ -101,7 +97,6 @@ struct DisplaySettingsPane: View {
             if let display = targetDisplay {
                 Picker("Resolution and refresh rate", selection: controller.configurationBinding(\.displayLock.mode, default: nil)) {
                     Text("Don’t change").tag(DisplayModeSpec?.none)
-                    Divider()
                     ForEach(modeChoices, id: \.self) { mode in
                         Text(mode.displayName).tag(DisplayModeSpec?.some(mode))
                     }

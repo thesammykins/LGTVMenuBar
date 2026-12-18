@@ -14,7 +14,7 @@ struct ArylicSettingsPane: View {
     private var parsedSettings: ArylicSettings? {
         guard InputValidation.host(host) == nil,
               let portNumber = Int(port), (1...65_535).contains(portNumber),
-              let timeoutSeconds = Double(timeout), timeoutSeconds > 0 else { return nil }
+              let timeoutSeconds = Double(timeout), timeoutSeconds > 0, timeoutSeconds <= 60 else { return nil }
         return ArylicSettings(host: host.trimmingCharacters(in: .whitespaces), port: portNumber, timeout: timeoutSeconds)
     }
 

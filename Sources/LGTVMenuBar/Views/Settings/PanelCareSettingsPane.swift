@@ -85,8 +85,6 @@ struct PanelCareSettingsPane: View {
             }
         } header: {
             Text("Pixel Refresh")
-        } footer: {
-            SectionFooter("The TV decides when a refresh is due and runs it by itself, but only while it is switched off. The schedule above is the TV's own. The app times the last refresh from when it first sees the TV's count go up.")
         }
     }
 
@@ -113,9 +111,9 @@ struct PanelCareSettingsPane: View {
                 InlineNotice(kind: .info, text: dueNotice(isEnabled: isEnabled, limitsToHours: limitsToHours))
             }
         } header: {
-            Text("Making Room for It")
+            Text("Refresh Timing")
         } footer: {
-            SectionFooter("A TV used as a monitor is rarely off for long enough to refresh. With this on, when a refresh is due the TV is switched off a minute after the Mac is locked, or when the Mac sleeps, and is left alone for up to ten minutes. Set hours narrow that to part of the day, such as overnight. It never happens while the Mac is in use, and unlocking brings the TV straight back.")
+            SectionFooter("The TV decides when a refresh is due. It gets up to ten minutes while the Mac is locked or asleep. Unlocking brings it back immediately.")
         }
     }
 
