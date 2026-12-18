@@ -88,25 +88,20 @@ log_step() {
 }
 
 cleanup() {
-    if hdiutil info | grep -Fq "${DMG_MOUNT}"; then
-        hdiutil detach "${DMG_MOUNT}" -quiet || true
-    fi
-
-    if [[ -d "${DMG_MOUNT}" ]]; then
-        rmdir "${DMG_MOUNT}" 2>/dev/null || true
-    fi
-
-    if [[ -d "${DMG_STAGING}" ]]; then
-        rm -rf "${DMG_STAGING}"
-    fi
-
-    if [[ -f "${DMG_RW_PATH}" ]]; then
-        rm -f "${DMG_RW_PATH}"
-    fi
-
     if [[ -n "${TEMP_NOTARY_KEY_FILE}" && -f "${TEMP_NOTARY_KEY_FILE}" ]]; then
         rm -f "${TEMP_NOTARY_KEY_FILE}"
     fi
+}
+
+cleanup_dmg() {
+    if [[ -f "${DMG_RW_PATH}" ]]; then
+        detach_dmg_mount || return 1
+        rm -f "${DMG_RW_PATH}"
+    fi
+    if [[ -d "${DMG_MOUNT}" ]]; then
+        rmdir "${DMG_MOUNT}"
+    fi
+    rm -rf "${DMG_STAGING}"
 }
 
 trap cleanup EXIT
@@ -402,17 +397,29 @@ APPLESCRIPT
 }
 
 detach_dmg_mount() {
-    local attempts=0
+    local attempt device image
+    image=$(realpath "${DMG_RW_PATH}") || return 1
 
-    while [[ ${attempts} -lt 5 ]]; do
-        if hdiutil detach "${DMG_MOUNT}" -quiet; then
-            return
+    # Unmounting the volume can leave the image attached without a mount point.
+    # Look up its whole disk on each retry so we never force-eject a reused disk ID.
+    for attempt in 1 2 3 4 5 6; do
+        device=$(hdiutil info -plist | plutil -convert json -o - - | jq -r --arg image "$image" '
+            .images[] | select(."image-path" == $image)
+            | first(."system-entities"[]."dev-entry" | select(test("^/dev/disk[0-9]+$")))
+              // error("No whole disk for \($image)")
+        ') || return 1
+        [[ -n "$device" ]] || return 0
+        if (( attempt == 6 )); then
+            log_info "Forcing detach of ${image} (${device})..."
+            hdiutil detach "$device" -force
+            return $?
         fi
-        attempts=$((attempts + 1))
+        if hdiutil detach "$device"; then
+            return 0
+        fi
+        log_info "Retrying detach of ${image} (${device}) after attempt ${attempt}..."
         sleep 1
     done
-
-    hdiutil detach "${DMG_MOUNT}" -force -quiet
 }
 
 sign_dmg_release() {
@@ -545,6 +552,10 @@ fi
 cd "${PROJECT_DIR}"
 
 log_step "Building ${APP_NAME} v${VERSION}"
+
+# Never recursively delete a mount left by an interrupted build, even with --clean.
+require_command jq
+cleanup_dmg
 
 # Clean if requested
 if [[ "${CLEAN_BUILD}" == true ]]; then
@@ -698,11 +709,8 @@ esac
 
 log_step "Creating DMG"
 
-# Clean up any existing DMG staging
-rm -rf "${DMG_STAGING}"
-rm -rf "${DMG_MOUNT}"
+trap 'cleanup; cleanup_dmg' EXIT
 rm -f "${DMG_PATH}"
-rm -f "${DMG_RW_PATH}"
 
 # Create staging directory
 log_info "Preparing DMG contents..."
@@ -740,7 +748,6 @@ layout_attempt=1
 until apply_dmg_finder_layout; do
     if (( layout_attempt >= 5 )); then
         log_error "Finder could not lay out the DMG window after ${layout_attempt} attempts."
-        detach_dmg_mount
         exit 1
     fi
     log_info "Finder was not ready for the DMG volume; trying again..."
@@ -752,7 +759,6 @@ if ! bless --folder "${DMG_MOUNT}" --openfolder "${DMG_MOUNT}" 2>/dev/null; then
 fi
 sync
 detach_dmg_mount
-rmdir "${DMG_MOUNT}"
 
 log_info "Converting to compressed DMG image..."
 hdiutil convert "${DMG_RW_PATH}" \
