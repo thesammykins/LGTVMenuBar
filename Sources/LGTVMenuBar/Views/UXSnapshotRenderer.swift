@@ -2,6 +2,21 @@
 import AppKit
 import SwiftUI
 
+// Snapshot hosts don't have the LG panel in the rooted fixture attached.
+private struct SnapshotDisplay: DisplayServiceProtocol {
+    let mode: DisplayModeSpec
+    let canControlHDR = true
+
+    func displays() -> [DisplayInfo] {
+        [DisplayInfo(displayID: 1, uuid: "snapshot", name: "LG C2", vendorID: DisplayInfo.lgVendorID,
+                     isBuiltIn: false, currentMode: mode, hdrSupported: true, hdrEnabled: true)]
+    }
+
+    func availableModes(forDisplayUUID uuid: String) -> [DisplayModeSpec] { [mode] }
+    func setMode(_ mode: DisplayModeSpec, displayUUID: String) throws { throw DisplayServiceError.displayNotFound }
+    func setHDR(_ enabled: Bool, displayUUID: String) throws { throw DisplayServiceError.displayNotFound }
+}
+
 /// Renders the menu and every Settings pane to PNG files, in each state worth looking at.
 ///
 /// Drawing happens inside the app, so it needs neither Screen Recording nor Accessibility
@@ -23,12 +38,15 @@ struct UXSnapshotRenderer {
             }
 
             controller.applyUXTestingFixture(.rooted)
+            let snapshotLock = controller.configuration?.displayLock.mode.map {
+                DisplayLockController(tv: controller, displayService: SnapshotDisplay(mode: $0))
+            } ?? displayLock
             let panes: [(SettingsWindowController.Pane, AnyView)] = [
                 (.tv, AnyView(TVSettingsPane(controller: controller))),
                 (.sound, AnyView(SoundSettingsPane(controller: controller))),
                 (.picture, AnyView(PictureSettingsPane(controller: controller))),
                 (.automation, AnyView(AutomationSettingsPane(controller: controller))),
-                (.display, AnyView(DisplaySettingsPane(controller: controller, displayLock: displayLock))),
+                (.display, AnyView(DisplaySettingsPane(controller: controller, displayLock: snapshotLock))),
                 (.panelCare, AnyView(PanelCareSettingsPane(controller: controller))),
                 (.general, AnyView(GeneralSettingsPane(controller: controller, softwareUpdates: nil))),
                 (.advanced, AnyView(AdvancedSettingsPane(controller: controller)))

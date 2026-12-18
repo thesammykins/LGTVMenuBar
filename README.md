@@ -10,9 +10,18 @@ If my LGTV Menubar app is useful to you, you can support its development.
 
 ## Screenshots
 
-| Menu | Automation | Display Lock |
-| --- | --- | --- |
-| <a href="images/menu.png"><img src="images/menu.png" alt="Menu bar popover" width="260" /></a><br><sub>Power, input, sound and volume</sub> | <a href="images/settings-automation.png"><img src="images/settings-automation.png" alt="Automation settings" width="260" /></a><br><sub>What happens when the Mac sleeps and wakes</sub> | <a href="images/settings-display.png"><img src="images/settings-display.png" alt="Display Lock settings" width="260" /></a><br><sub>Hold resolution, refresh rate, HDR and picture mode</sub> |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/menu-dark.png">
+    <img src="images/menu.png" width="300" alt="LG C2 on HDMI 1 with optical output and volume set to 24 on the Lounge Sonos">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/settings-picture-dark.png">
+    <img src="images/settings-picture.png" width="485" alt="Picture settings on a rooted TV: pixel brightness, contrast, screen brightness, colour and sharpness for HDMI 1 in Game mode">
+  </picture>
+</p>
+
+[Sound](images/settings-sound.png) · [Automation](images/settings-automation.png) · [Display Lock](images/settings-display.png) · [Panel Care](images/settings-panel-care.png)
 
 ## Features
 

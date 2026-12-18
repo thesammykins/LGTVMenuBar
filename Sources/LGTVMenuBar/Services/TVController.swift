@@ -1566,12 +1566,16 @@ public final class TVController: TVControllerProtocol {
         #if LOCAL_ARYLIC_BUILD
         volumeControlTarget = .tv
         speakers = []
-        if scenario == .speakerOffline {
+        if scenario == .speakerOffline || scenario == .rooted {
             let speaker = Speaker(name: "Lounge", system: .sonos, host: "127.0.0.1", port: 1400)
             speakers = [speaker]
             volumeControlTarget = .speaker(speaker.id)
-            levels.invalidateReading()
-            speakerProblem = "Speaker unavailable."
+            if scenario == .speakerOffline {
+                levels.invalidateReading()
+                speakerProblem = "Speaker unavailable."
+            } else {
+                levels.receive(.init(level: 24, muted: false), generation: audioGeneration)
+            }
         }
         #endif
         levels.tv = .init(level: 32, muted: false)
@@ -1583,7 +1587,7 @@ public final class TVController: TVControllerProtocol {
             : nil
         panelCareHistory = PanelCareHistory(refreshCount: 424, lastRefresh: .init(panelHours: 6127, observedAt: Date().addingTimeInterval(-20 * 3_600)))
         pixelRefreshStartedAt = scenario == .pixelRefresh ? Date().addingTimeInterval(-180) : nil
-        soundOutput = .tvSpeaker
+        soundOutput = scenario == .rooted ? .externalOptical : .tvSpeaker
         isMediaKeyControlEnabled = false
     }
     #endif
