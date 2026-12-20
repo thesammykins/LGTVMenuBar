@@ -6,6 +6,8 @@ struct GeneralSettingsPane: View {
     @Bindable var controller: TVController
     let softwareUpdates: SoftwareUpdateController?
 
+    @AppStorage(VolumeKeyAudioOutput.preferenceKey) private var volumeKeyAudioOutputUID = ""
+
     @State private var launchAtLogin = false
     @State private var launchAtLoginProblem: String?
     @State private var hasAccessibilityPermission = true
@@ -30,6 +32,21 @@ struct GeneralSettingsPane: View {
 
             Section {
                 Toggle("Use the keyboard volume keys", isOn: $controller.isMediaKeyControlEnabled)
+
+                if controller.isMediaKeyControlEnabled {
+                    Button("Limit TV volume keys to current Mac output") {
+                        if let uid = VolumeKeyAudioOutput.currentUID() {
+                            volumeKeyAudioOutputUID = uid
+                        }
+                    }
+                    if !volumeKeyAudioOutputUID.isEmpty {
+                        Button("Allow TV volume keys on any output") {
+                            volumeKeyAudioOutputUID = ""
+                        }
+                    }
+                    Text("Select your TV in macOS Sound settings before limiting the volume keys to that output.")
+                        .foregroundStyle(.secondary)
+                }
 
                 if !hasAccessibilityPermission {
                     InlineNotice(kind: .warning, text: "macOS needs your permission before the app can see the volume keys.")
