@@ -1,6 +1,32 @@
 import AppKit
+import CoreAudio
 import IOKit.hidsystem
 import OSLog
+
+enum VolumeKeyAudioOutput {
+    static let preferenceKey = "volumeKeyAudioOutputUID"
+
+    static func currentUID() -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout.size(ofValue: device))
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address,
+                                         0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return nil }
+
+        address.mSelector = kAudioDevicePropertyDeviceUID
+        var uid: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout.size(ofValue: uid))
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr else {
+            return nil
+        }
+        return uid?.takeRetainedValue() as String?
+    }
+}
 
 @MainActor
 public protocol MediaKeyManagerProtocol: AnyObject, Sendable {
@@ -99,6 +125,11 @@ final class MediaKeyManager: MediaKeyManagerProtocol {
         }
         let consumed = MainActor.assumeIsolated {
             guard shouldCaptureMediaKeys, let mediaKeyCallback else { return false }
+            let preferredOutput = UserDefaults.standard.string(forKey: VolumeKeyAudioOutput.preferenceKey)
+            if let preferredOutput, !preferredOutput.isEmpty,
+               VolumeKeyAudioOutput.currentUID() != preferredOutput {
+                return false
+            }
             mediaKeyCallback(key)
             return true
         }
